@@ -6,9 +6,11 @@ from pathlib import Path
 import httpx
 import trafilatura
 
+from aidar import __version__
+
 _HEADERS = {
     "User-Agent": (
-        "Mozilla/5.0 (compatible; aidar/0.1; +https://github.com/carteakey/aidar)"
+        f"Mozilla/5.0 (compatible; aidar/{__version__}; +https://github.com/carteakey/aidar)"
     )
 }
 
@@ -60,9 +62,17 @@ class FetchError(Exception):
 
 class FetchResult:
     """Holds extracted text plus any metadata trafilatura could extract."""
+
     __slots__ = ("text", "word_count", "title", "published_date", "raw_html")
 
-    def __init__(self, text: str, word_count: int, title: str | None = None, published_date: str | None = None, raw_html: str | None = None):
+    def __init__(
+        self,
+        text: str,
+        word_count: int,
+        title: str | None = None,
+        published_date: str | None = None,
+        raw_html: str | None = None,
+    ):
         self.text = text
         self.word_count = word_count
         self.title = title
@@ -70,7 +80,7 @@ class FetchResult:
         self.raw_html = raw_html  # Original HTML source for HTML-level pattern detectors
 
 
-def _extract(html: str) -> FetchResult:
+def _extract(html: str) -> FetchResult | None:
     doc = trafilatura.bare_extraction(
         html,
         with_metadata=True,
@@ -79,7 +89,16 @@ def _extract(html: str) -> FetchResult:
         no_fallback=False,
     )
 
-    if not doc or not doc.text or len(doc.text.split()) < 20:
+    if isinstance(doc, dict):
+        extracted_text = str(doc.get("text") or "")
+        title = str(doc.get("title") or "") or None
+        published_date = str(doc.get("date") or "") or None
+    else:
+        extracted_text = doc.text or "" if doc else ""
+        title = doc.title or None if doc else None
+        published_date = doc.date or None if doc else None
+
+    if len(extracted_text.split()) < 20:
         # Fallback: extract without metadata
         text = trafilatura.extract(
             html,
@@ -103,7 +122,7 @@ def _extract(html: str) -> FetchResult:
         no_fallback=False,
     )
     if not text:
-        text = doc.text
+        text = extracted_text
         word_count = count_words(text)
     else:
         text = _clean_markdown(text)
@@ -112,8 +131,8 @@ def _extract(html: str) -> FetchResult:
     return FetchResult(
         text=text,
         word_count=word_count,
-        title=doc.title or None,
-        published_date=doc.date or None,
+        title=title,
+        published_date=published_date,
         raw_html=html,
     )
 
