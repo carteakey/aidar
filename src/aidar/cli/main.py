@@ -66,5 +66,14 @@ def aidar(ctx: click.Context, patterns_dir: str | None, output: str) -> None:
 
 
 # Import subcommands so click can register them
-from aidar.cli import analyze, compare, discover, patterns, scan, track, worker  # noqa: E402, F401
-from aidar.cli import eval as eval_cli  # noqa: F401
+from aidar.cli import (  # noqa: E402, F401
+    analyze,
+    benchmark,
+    compare,
+    discover,
+    patterns,
+    scan,
+    track,
+    worker,
+)
+from aidar.cli import eval as eval_cli  # noqa: E402, F401
