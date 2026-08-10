@@ -89,6 +89,15 @@ Thresholds are per-1000-words rates for `frequency`/`regex` patterns and raw met
 
 <!-- END GENERATED: pattern catalog -->
 
+## Explicitly unsupported signals
+
+Dead-metaphor reuse and one-point dilution are semantic research ideas, not
+active patterns. Aidar does not currently ship an embedding model or claim to
+recognize either signal. Perplexity scoring and per-model fingerprinting are
+also unavailable until a licensed, benchmarked dependency and provenance are
+added. Keeping these ideas out of the active registry prevents silent scoring
+and makes the limitation visible to users.
+
 ## Tuning Log
 
 Add one row per pattern change.
