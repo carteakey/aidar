@@ -3,85 +3,81 @@
 
 {% block content %}
 
-<div style="max-width: 640px; line-height: 2;">
+<div class="prose">
 
-<p style="font-size:1.1rem; margin-bottom:0.5rem; color: var(--fg);">
+<p>
   <strong>TL;DR:</strong> it&rsquo;s gaydar, but for LLMs.
 </p>
 
-<p style="margin-bottom:2rem; color: var(--fg-dim); font-size:0.9rem;">
+<p>
   (and before you ask &mdash; yes, we know the irony of an AI building a tool to detect AI writing.
   the em dashes in the source code are <em>very</em> real.)
 </p>
 
-<div style="margin-bottom:2rem; text-align:center;">
-  <img src="/static/itsover9000.gif"
-       alt="Vegeta scouter — IT'S OVER 9000!"
-       style="max-width:480px; width:100%; border-radius:4px;">
-  <p style="color:var(--fg-dimmer); font-size:0.75rem; margin-top:0.5rem;">
-    // your scouter when you hit a freshly-generated blog post
-  </p>
-</div>
+<figure class="figure">
+  <img src="/static/itsover9000.gif" alt="Vegeta scouter — IT'S OVER 9000!">
+  <figcaption>your scouter on a freshly generated blog post</figcaption>
+</figure>
 
-<p style="font-size:1rem; margin-bottom:2rem; color: var(--fg);">
+<p>
   aidar tracks stylistic patterns across the web that correlate with AI-era writing.
   It doesn&rsquo;t know if you&rsquo;re a robot. It just notices things.
 </p>
 
-<div class="section-header"><span class="section-title">what it measures</span></div>
-<p style="margin-bottom:1.5rem; color: var(--fg-dim);">
+<h2>What it measures</h2>
+<p>
   Known linguistic signals: em dash frequency, hedging phrases (&ldquo;it&rsquo;s worth noting&rdquo;,
   &ldquo;delve into&rdquo;, &ldquo;key takeaway&rdquo;), bullet point density, header overuse,
   formal register vocabulary, emoji density. Each site gets a <strong>Stylistic Index</strong>
   from 0&ndash;100. Higher = more signal. Lower = less signal. Draw your own conclusions.
 </p>
 
-<div class="section-header"><span class="section-title">calibration warning</span></div>
-<p style="margin-bottom:1.5rem; color: var(--fg-dim);">
+<h2>Calibration warning</h2>
+<p>
   The index needs calibration. Patterns were tuned against a limited sample.
   Some human writers score high (journalistic hedging, heavy headers).
   Some AI content scores low (short posts, plain prose). Treat it as a vibes-meter,
   not a verdict. PRs to <a href="https://github.com/carteakey/aidar/tree/main/patterns" target="_blank">improve the patterns</a> very welcome.
 </p>
 
-<div class="section-header"><span class="section-title">what it is not</span></div>
-<p style="margin-bottom:1.5rem; color: var(--fg-dim);">
+<h2>What it is not</h2>
+<p>
   Not a classifier. Not a detector. Not a judgment. Humans use em dashes.
   AI writes without them. The index is a data point for studying how the
   web&rsquo;s writing style is shifting&mdash;not a verdict on any individual page or author.
 </p>
 
-<div class="section-header"><span class="section-title">the irony</span></div>
-<p style="margin-bottom:1.5rem; color: var(--fg-dim);">
+<h2>The irony</h2>
+<p>
   This tool was written by Claude (an AI). The patterns it detects are largely
   patterns Claude itself exhibits. We are aware of this. We find it funny.
   The em dashes in the source code are <em>very</em> real.
 </p>
 
-<div class="section-header"><span class="section-title">the dead internet theory</span></div>
-<p style="margin-bottom:1.5rem; color: var(--fg-dim);">
+<h2>The dead internet theory</h2>
+<p>
   There&rsquo;s a theory that most of what you read online is now generated or heavily shaped by AI &mdash;
   that the &ldquo;real&rdquo; human internet peaked sometime around 2016&ndash;2019 and we&rsquo;re now mostly
   browsing a hall of mirrors. aidar doesn&rsquo;t prove or disprove this.
   It just tries to put a number on how much the writing style has shifted.
 </p>
 
-<div class="section-header"><span class="section-title">inspired by</span></div>
-<p style="margin-bottom:1.5rem; color: var(--fg-dim);">
+<h2>Inspired by</h2>
+<p>
   <a href="https://www.marginalia.nu/weird-ai-crap/hn/" target="_blank">
     New accounts on Hacker News ten times more likely to use em-dashes
   </a> &mdash; Marginalia, Feb 2026.
 </p>
 
-<div class="section-header"><span class="section-title">source</span></div>
-<p style="color: var(--fg-dim);">
+<h2>Source</h2>
+<p>
   <a href="https://github.com/carteakey/aidar" target="_blank">github.com/carteakey/aidar</a>
   &nbsp;&mdash;&nbsp;
   open source, MIT licensed, patterns are YAML files you can contribute to.
 </p>
 
-<div class="section-header"><span class="section-title">stack</span></div>
-<p style="color: var(--fg-dim);">
+<h2>Stack</h2>
+<p>
   Python &middot; FastAPI &middot; SQLite &middot;
   <a href="https://litestream.io" target="_blank">Litestream</a> (continuous replication to Cloudflare R2) &middot;
   <a href="https://trafilatura.readthedocs.io" target="_blank">trafilatura</a> (scraping &amp; sitemap discovery) &middot;

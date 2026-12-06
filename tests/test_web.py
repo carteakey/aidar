@@ -73,3 +73,52 @@ def test_read_only_mode_rejects_mutations(monkeypatch) -> None:
         assert delete_exc.value.status_code == 403
 
     asyncio.run(run())
+
+
+def test_score_band_matches_label_thresholds() -> None:
+    # Colour bands must agree with the scorer's labels (0-15 human, 30+ AI).
+    assert web_main.score_band(0) == "human"
+    assert web_main.score_band(15) == "human"
+    assert web_main.score_band(16) == "mixed"
+    assert web_main.score_band(29) == "mixed"
+    assert web_main.score_band(30) == "ai"
+    assert web_main.score_band(None) == "human"
+    assert web_main.norm_band(0.2) == "human"
+    assert web_main.norm_band(0.5) == "mixed"
+    assert web_main.norm_band(0.9) == "ai"
+
+
+def test_trend_chart_geometry_and_drift() -> None:
+    trend = [
+        {"published_date": f"2026-0{m}-01", "score": s, "url": f"https://x.test/{m}", "title": "t"}
+        for m, s in zip(range(1, 9), [5, 6, 5, 7, 20, 22, 25, 24], strict=True)
+    ]
+    chart = web_main._trend_chart(trend)
+    assert chart is not None
+    assert chart["count"] == 8
+    assert chart["first"] == "2026-01" and chart["last"] == "2026-08"
+    assert chart["drift"] > 10  # newer half scores higher
+    assert chart["ai_y"] < chart["human_y"]  # 30 sits above 15 on screen
+    assert web_main._trend_chart(trend[:1]) is None
+
+
+def test_sources_manifest_loads_and_links_patterns() -> None:
+    sources = web_main.load_sources()
+    ids = {s["id"] for s in sources}
+    assert "wikipedia-signs-of-ai-writing" in ids
+    assert any(s["id"] == "tropes-fyi" for s in web_main._pattern_sources("tricolon_abuse"))
+
+
+def test_pages_render_on_empty_database(monkeypatch, tmp_path) -> None:
+    from fastapi.testclient import TestClient
+
+    monkeypatch.setattr(web_main, "DB_PATH", str(tmp_path / "empty.db"))
+    client = TestClient(web_main.app)
+    for path in ["/", "/patterns", "/patterns/em_dash_overuse", "/sources", "/about"]:
+        response = client.get(path)
+        assert response.status_code == 200, path
+    assert client.get("/domain/never-read.example").status_code == 404
+    assert client.get("/patterns/no_such_pattern").status_code == 404
+    empty = client.post("/submit", data={"domain": "  "})
+    assert empty.status_code == 400
+    assert "Enter a domain" in empty.text

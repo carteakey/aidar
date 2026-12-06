@@ -6,36 +6,36 @@
   <title>{% block title %}aidar.lol{% endblock %}</title>
   <link rel="preconnect" href="https://fonts.googleapis.com">
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
-  <link href="https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:ital,wght@0,400;0,500;0,700;1,400&display=swap" rel="stylesheet">
+  <link href="https://fonts.googleapis.com/css2?family=Caveat:wght@500;700&family=Courier+Prime:ital,wght@0,400;0,700;1,400&display=swap" rel="stylesheet">
   <link rel="stylesheet" href="/static/style.css">
-  <meta name="description" content="Tracking the slow stylistic drift of the internet. One em-dash at a time.">
+  <link rel="alternate" type="application/rss+xml" title="aidar.lol recent scans" href="/feed.xml">
+  <meta name="theme-color" content="#f3f5f7">
+  <meta name="description" content="aidar reads websites the way an editor reads a draft, and marks the habits of AI-era writing: em dashes, hedges, tricolons, delve.">
   {% block head %}{% endblock %}
 </head>
-<body>
+<body class="{% block body_class %}{% endblock %}">
+{% set path = request.url.path %}
+<div class="frame">
+  <header class="masthead">
+    <a href="/" class="wordmark" aria-label="aidar.lol home">ai<span class="caret" aria-hidden="true">&#8248;</span>dar.lol</a>
+    <nav class="site-nav" aria-label="Site">
+      <a href="/" {% if path == "/" %}aria-current="page"{% endif %}>leaderboard</a>
+      <a href="/patterns" {% if path.startswith("/patterns") %}aria-current="page"{% endif %}>patterns</a>
+      <a href="/sources" {% if path == "/sources" %}aria-current="page"{% endif %}>sources</a>
+      <a href="/about" {% if path == "/about" %}aria-current="page"{% endif %}>about</a>
+    </nav>
+  </header>
 
-<header>
-  <div class="container">
-    <div class="header-inner">
-      <a href="/" class="logo">ai<span>dar</span>.lol</a>
-      <span class="tagline">// is the internet writing itself yet?</span>
-      <nav>
-        <a href="/" {% if request.url.path == "/" %}class="active"{% endif %}>leaderboard</a>
-        <a href="/patterns" {% if request.url.path == "/patterns" %}class="active"{% endif %}>patterns</a>
-        <a href="/about" {% if request.url.path == "/about" %}class="active"{% endif %}>about</a>
-      </nav>
-    </div>
-  </div>
-</header>
+  <main class="sheet">
+    {% block content %}{% endblock %}
+  </main>
 
-<main class="container">
-  {% block content %}{% endblock %}
-</main>
-
-<footer class="container">
-  <span>aidar.lol &mdash; stylometric drift tracker</span>
-  <span>not a classifier. just vibes. quantified.</span>
-  <a href="https://github.com/carteakey/aidar" target="_blank">github</a>
-</footer>
-
+  <footer class="colophon">
+    <span>aidar reads for style, not authorship. A high score means the habits are there, not that a model wrote it.</span>
+    <a href="https://github.com/carteakey/aidar">source on GitHub</a>
+    <a href="/feed.xml">RSS</a>
+    <a href="/api/docs">API</a>
+  </footer>
+</div>
 </body>
 </html>

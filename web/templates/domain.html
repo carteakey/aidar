@@ -1,266 +1,177 @@
 {% extends "base.html" %}
-{% block title %}{{ domain }} — aidar.lol{% endblock %}
-
 {% set score = stats.avg_score | int %}
-{% if score >= 65 %}{% set og_label = "LIKELY AI" %}
-{% elif score >= 35 %}{% set og_label = "MIXED SIGNALS" %}
-{% else %}{% set og_label = "MOSTLY HUMAN" %}{% endif %}
+{% set b = score | band %}
+{% block title %}{{ domain }} scores {{ score }}/100 — aidar.lol{% endblock %}
 
 {% block head %}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="aidar.lol">
 <meta property="og:title" content="{{ domain }} scores {{ score }}/100 on aidar.lol">
-<meta property="og:description" content="{{ og_label }} — {{ stats.scans }} pages scanned. Track AI-era stylistic drift across the web.">
+<meta property="og:description" content="{{ BAND_LABEL[b] }} — {{ stats.scans }} pages read. {{ verdict }}">
 <meta property="og:image" content="https://aidar.lol/og/{{ domain }}">
 <meta property="og:url" content="https://aidar.lol/domain/{{ domain }}">
 <meta name="twitter:card" content="summary_large_image">
 <meta name="twitter:title" content="{{ domain }} scores {{ score }}/100 on aidar.lol">
-<meta name="twitter:description" content="{{ og_label }} — {{ stats.scans }} pages scanned. Is the internet writing itself yet?">
+<meta name="twitter:description" content="{{ BAND_LABEL[b] }} — {{ stats.scans }} pages read. Is the internet writing itself yet?">
 <meta name="twitter:image" content="https://aidar.lol/og/{{ domain }}">
 {% endblock %}
 
 {% block content %}
 
-<div class="domain-hero">
-  <div class="domain-name">{{ domain }}</div>
-  <div class="domain-meta">
-    {{ stats.scans }} pages scanned &nbsp;&middot;&nbsp;
-    last updated {{ stats.latest[:10] if stats.latest else '—' }}
-    {% if percentile is defined %}
-    &nbsp;&middot;&nbsp;
-    <span class="{% if percentile >= 0.65 %}c-red{% elif percentile >= 0.35 %}c-yellow{% else %}c-green{% endif %}">
-      top {{ ((1 - percentile) * 100) | int }}% of corpus
-    </span>
-    {% endif %}
+<div class="domain-head">
+  <div class="grade band-{{ b }}" role="img" aria-label="Average score {{ score }} out of 100, {{ BAND_LABEL[b] | lower }}">
+    <svg viewBox="0 0 120 96" aria-hidden="true">
+      <path d="M62 8 C 98 6, 116 26, 112 50 C 108 78, 76 90, 52 88 C 22 85, 6 66, 9 44 C 12 22, 34 8, 70 10 C 82 11, 90 14, 96 19"
+            fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+    </svg>
+    <b>{{ score }}</b>
+    <small>/100</small>
   </div>
-  <div class="domain-actions" style="margin-top:0.75rem; display:flex; gap:1rem; align-items:center; flex-wrap:wrap;">
-    <a class="share-btn"
-       href="https://x.com/intent/tweet?text={{ domain }}+scores+{{ score }}%2F100+on+aidar.lol+%E2%80%94+{{ og_label | urlencode }}&url=https%3A%2F%2Faidar.lol%2Fdomain%2F{{ domain | urlencode }}&via=carteakey"
-       target="_blank" rel="noopener">↗ share on X</a>
-    <span class="c-dim" style="font-size:0.75rem">embed:
-      <code style="font-size:0.7rem; color:var(--fg-dim)">![aidar](https://aidar.lol/badge/{{ domain }})</code>
-    </span>
+  <div>
+    <h1>{{ domain }}</h1>
+    <p class="label band-{{ b }}">{{ BAND_LABEL[b] | lower }}</p>
   </div>
 </div>
 
-{% set score = stats.avg_score | int %}
-{% if score >= 65 %}
-  {% set color = "c-red" %}
-  {% set bar_color = "#f87171" %}
-{% elif score >= 35 %}
-  {% set color = "c-yellow" %}
-  {% set bar_color = "#facc15" %}
-{% else %}
-  {% set color = "c-green" %}
-  {% set bar_color = "#4ade80" %}
-{% endif %}
+<p class="note">{{ verdict }}</p>
 
-<div class="metric-grid">
-  <div class="metric-cell">
-    <div class="metric-value {{ color }}">{{ stats.avg_score }}</div>
-    <div class="metric-label">avg index</div>
-  </div>
-  <div class="metric-cell">
-    <div class="metric-value">{{ stats.max_score }}</div>
-    <div class="metric-label">peak</div>
-  </div>
-  <div class="metric-cell">
-    <div class="metric-value">{{ stats.min_score }}</div>
-    <div class="metric-label">floor</div>
-  </div>
-  <div class="metric-cell">
-    <div class="metric-value">{{ stats.scans }}</div>
-    <div class="metric-label">pages</div>
-  </div>
-  <div class="metric-cell">
-    <div class="metric-value c-red">{{ stats.label_counts.get('LIKELY AI', 0) }}</div>
-    <div class="metric-label">high index</div>
-  </div>
-  <div class="metric-cell">
-    <div class="metric-value c-green">{{ stats.label_counts.get('LIKELY HUMAN', 0) }}</div>
-    <div class="metric-label">low index</div>
-  </div>
-</div>
-
-{% if trend and trend | length > 1 %}
-{% set trend_shown = trend[-120:] %}
-<div class="section-header" style="margin-top:2rem">
-  <span class="section-title">score over time (by publish date)</span>
-  <span class="c-dim" style="font-size:0.75rem">
-    {{ trend | length }} dated articles{% if trend | length > 120 %}, showing most recent 120{% endif %}
-  </span>
-</div>
-<div style="overflow-x:auto; overflow-y:visible; margin-bottom:2rem;">
-<div style="display:flex; align-items:flex-end; gap:3px; height:60px; min-width:{{ trend_shown | length * 8 }}px;">
-  {% for row in trend_shown %}
-  {% set s = row.score %}
-  {% if s >= 30 %}{% set bc = "#f87171" %}
-  {% elif s >= 15 %}{% set bc = "#facc15" %}
-  {% else %}{% set bc = "#4ade80" %}{% endif %}
-  <div title="{{ row.published_date }}: {{ s }}/100{{ ' — ' + row.title if row.title else '' }}"
-    style="flex:1; background:{{ bc }}; height:{{ [s * 2, 4] | max }}px; min-width:6px; opacity:0.8; cursor:default;"></div>
-  {% endfor %}
-</div>
-</div>
-{% endif %}
-
-{% if scans %}
-<!-- avg category breakdown from most recent scans -->
-{% set recent = scans[:20] %}
-{% set cat_keys = ['phrases', 'punctuation', 'structure', 'vocabulary', 'tropes', 'emoji'] %}
-{% set cat_avgs = {} %}
-{% for cat in cat_keys %}
-  {% set vals = [] %}
-  {% for s in recent if s.categories %}
-    {% if s.categories[cat] is defined %}
-      {% set _ = vals.append(s.categories[cat]) %}
-    {% endif %}
-  {% endfor %}
-  {% if vals %}
-    {% set _ = cat_avgs.update({cat: (vals | sum / vals | length)}) %}
+<div class="facts">
+  <span><b>{{ stats.scans }}</b> pages read</span>
+  <span>range <b>{{ stats.min_score }}</b>–<b>{{ stats.max_score }}</b></span>
+  <span class="band-ai"><b class="band-ai">{{ stats.label_counts.get('LIKELY AI', 0) }}</b> likely AI</span>
+  <span><b class="band-human">{{ stats.label_counts.get('LIKELY HUMAN', 0) }}</b> likely human</span>
+  {% if percentile is defined and percentile %}
+  <span>at or above <b>{{ (percentile * 100) | int }}%</b> of all pages read</span>
   {% endif %}
-{% endfor %}
+  <span>last read {{ stats.latest[:10] if stats.latest else '—' }}</span>
+</div>
 
-<div class="section-header" style="margin-top:2rem">
-  <span class="section-title">signal breakdown (avg, recent {{ recent|length }} pages)</span>
+<div class="actions">
+  <a class="btn ghost"
+     href="https://x.com/intent/tweet?text={{ domain | urlencode }}+scores+{{ score }}%2F100+on+aidar.lol+%E2%80%94+{{ BAND_LABEL[b] | urlencode }}&url=https%3A%2F%2Faidar.lol%2Fdomain%2F{{ domain | urlencode }}&via=carteakey"
+     target="_blank" rel="noopener">Share on X</a>
+  <span class="embed">Badge for your README: <code>![aidar](https://aidar.lol/badge/{{ domain }})</code></span>
 </div>
-<div class="cat-grid">
-  {% for cat in cat_keys %}
-  {% set v = cat_avgs.get(cat, 0) %}
-  {% if v >= 0.65 %}{% set bc = "#f87171" %}
-  {% elif v >= 0.35 %}{% set bc = "#facc15" %}
-  {% else %}{% set bc = "#4ade80" %}{% endif %}
-  <div class="cat-row">
-    <span class="cat-name">{{ cat }}</span>
-    <div class="cat-bar">
-      <div class="cat-bar-fill" style="width:{{ (v * 100) | int }}%; background:{{ bc }};"></div>
-    </div>
-    <span style="font-size:0.8rem; color:{{ bc }};">{{ "%.2f"|format(v) }}</span>
-  </div>
+
+{% if chart %}
+<h2>Score by publish date</h2>
+<p class="quiet small">
+  {{ chart.count }} dated articles{% if chart.total > chart.count %} (latest {{ chart.count }} of {{ chart.total }}){% endif %}, {{ chart.first }} to {{ chart.last }}.
+  The line is a rolling average. Dashed lines mark the label cut-offs at {{ HUMAN_MAX }} and {{ AI_MIN }}.
+  {% if chart.drift >= 3 %}The newer half scores <b class="band-ai">{{ chart.drift }}</b> points higher than the older half.
+  {% elif chart.drift <= -3 %}The newer half scores <b class="band-human">{{ -chart.drift }}</b> points lower than the older half.
+  {% else %}No real drift between the older and newer halves.{% endif %}
+</p>
+<svg class="chart" viewBox="0 0 {{ chart.width }} {{ chart.height }}" role="img"
+     aria-label="Scores of {{ chart.count }} articles by publish date, {{ chart.first }} to {{ chart.last }}">
+  <line class="grid" x1="{{ chart.pad_l }}" x2="{{ chart.right }}" y1="{{ chart.bottom }}" y2="{{ chart.bottom }}"/>
+  <line class="threshold ai" x1="{{ chart.pad_l }}" x2="{{ chart.right }}" y1="{{ chart.ai_y }}" y2="{{ chart.ai_y }}"/>
+  <line class="threshold human" x1="{{ chart.pad_l }}" x2="{{ chart.right }}" y1="{{ chart.human_y }}" y2="{{ chart.human_y }}"/>
+  <text class="axis" x="{{ chart.pad_l - 6 }}" y="{{ chart.ai_y + 4 }}" text-anchor="end">{{ AI_MIN }}</text>
+  <text class="axis" x="{{ chart.pad_l - 6 }}" y="{{ chart.human_y + 4 }}" text-anchor="end">{{ HUMAN_MAX }}</text>
+  <text class="axis" x="{{ chart.pad_l }}" y="{{ chart.height - 6 }}">{{ chart.first }}</text>
+  <text class="axis" x="{{ chart.right }}" y="{{ chart.height - 6 }}" text-anchor="end">{{ chart.last }}</text>
+  {% for p in chart.points %}
+  <a href="{{ p.url }}" target="_blank" rel="noopener"><circle class="dot {{ p.band }}" cx="{{ p.x }}" cy="{{ p.y }}" r="3.5"><title>{{ p.tip }}</title></circle></a>
   {% endfor %}
-</div>
+  <polyline class="mean" points="{{ chart.rolling }}"/>
+</svg>
+{% endif %}
+
+{% if category_avgs %}
+<h2>Where the score comes from</h2>
+<p class="quiet small">Average of each signal family over the {{ [scans | length, 20] | min }} most recent pages, from 0 (absent) to 1 (saturated).</p>
+<dl class="breakdown">
+  {% for c in category_avgs %}
+  {% set cb = c.value | nband %}
+  <dt>{{ c.name }}<span>{{ CATEGORY_BLURB.get(c.name, '') }}</span></dt>
+  <dd class="bar band-{{ cb }}" aria-hidden="true"><i style="width:{{ (c.value * 100) | round | int }}%"></i></dd>
+  <dd class="v band-{{ cb }}">{{ "%.2f"|format(c.value) }}</dd>
+  {% endfor %}
+</dl>
+{% endif %}
 
 {% if strongest_patterns %}
-<div class="section-header" style="margin-top:2rem">
-  <span class="section-title">strongest observed signals</span>
-  <span class="c-dim" style="font-size:0.75rem">recent persisted pattern evidence</span>
-</div>
-<table class="data-table">
-  <thead><tr><th>pattern</th><th>avg normalized</th><th>version</th></tr></thead>
+<h2>Strongest habits</h2>
+<div class="table-wrap">
+<table class="ledger">
+  <thead><tr><th scope="col">pattern</th><th scope="col" class="num">avg strength</th><th scope="col" class="num hide-sm">version</th></tr></thead>
   <tbody>
   {% for pattern in strongest_patterns %}
   <tr>
     <td><a href="/patterns/{{ pattern.id }}">{{ pattern.name }}</a></td>
-    <td>{{ "%.3f"|format(pattern.avg_score) }}</td>
-    <td class="c-dim">{{ pattern.version or "—" }}</td>
+    <td class="num band-{{ pattern.avg_score | nband }}">{{ "%.2f"|format(pattern.avg_score) }}</td>
+    <td class="num quiet hide-sm">{{ ("v" ~ pattern.version) if pattern.version else "—" }}</td>
   </tr>
   {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 
 {% if top_pages or bottom_pages %}
-<div style="display:grid; grid-template-columns:1fr 1fr; gap:1.5rem; margin-top:2rem;">
-
+<div class="extremes">
   {% if top_pages %}
-  <div>
-    <div class="section-header"><span class="section-title">🔴 highest scoring pages</span></div>
-    {% for p in top_pages %}
-    {% set s = p.score %}
-    {% if s >= 65 %}{% set sc = "c-red" %}{% else %}{% set sc = "c-yellow" %}{% endif %}
-    <div style="display:flex; justify-content:space-between; align-items:baseline; padding:0.3rem 0; border-bottom:1px solid var(--border); gap:0.5rem;">
-      <a href="{{ p.url }}" target="_blank" style="font-size:0.78rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;" title="{{ p.url }}">
-        {{ p.url | replace('https://', '') | replace('http://', '') | truncate(50) }}
-      </a>
-      <span class="{{ sc }}" style="font-weight:bold; font-size:0.85rem; flex-shrink:0;">{{ s }}</span>
-    </div>
-    {% endfor %}
-  </div>
+  <section>
+    <h2>Most marked-up pages</h2>
+    <ol>
+      {% for p in top_pages %}
+      <li><a href="{{ p.url }}" target="_blank" rel="noopener" title="{{ p.url }}">{{ p.url | replace('https://', '') | replace('http://', '') }}</a><b class="band-{{ p.score | band }}">{{ p.score }}</b></li>
+      {% endfor %}
+    </ol>
+  </section>
   {% endif %}
-
   {% if bottom_pages %}
-  <div>
-    <div class="section-header"><span class="section-title">🟢 lowest scoring pages</span></div>
-    {% for p in bottom_pages %}
-    {% set s = p.score %}
-    {% if s < 35 %}{% set sc = "c-green" %}{% else %}{% set sc = "c-yellow" %}{% endif %}
-    <div style="display:flex; justify-content:space-between; align-items:baseline; padding:0.3rem 0; border-bottom:1px solid var(--border); gap:0.5rem;">
-      <a href="{{ p.url }}" target="_blank" style="font-size:0.78rem; overflow:hidden; text-overflow:ellipsis; white-space:nowrap; flex:1;" title="{{ p.url }}">
-        {{ p.url | replace('https://', '') | replace('http://', '') | truncate(50) }}
-      </a>
-      <span class="{{ sc }}" style="font-weight:bold; font-size:0.85rem; flex-shrink:0;">{{ s }}</span>
-    </div>
-    {% endfor %}
-  </div>
+  <section>
+    <h2>Cleanest pages</h2>
+    <ol>
+      {% for p in bottom_pages %}
+      <li><a href="{{ p.url }}" target="_blank" rel="noopener" title="{{ p.url }}">{{ p.url | replace('https://', '') | replace('http://', '') }}</a><b class="band-{{ p.score | band }}">{{ p.score }}</b></li>
+      {% endfor %}
+    </ol>
+  </section>
   {% endif %}
-
 </div>
 {% endif %}
 
-<div class="section-header" style="margin-top:2rem">
-  <span class="section-title">recent pages</span>
-</div>
-
-<div class="section-header" style="margin-top:2rem">
-  <span class="section-title">pages</span>
-  <span style="margin-left:auto; display:flex; gap:0.75rem; font-size:0.8rem;">
-    <a href="?sort=recent" {% if sort == 'recent' %}style="color:var(--fg)"{% else %}style="color:var(--fg-dim)"{% endif %}>recent</a>
-    <a href="?sort=highest" {% if sort == 'highest' %}style="color:var(--fg)"{% else %}style="color:var(--fg-dim)"{% endif %}>highest</a>
-    <a href="?sort=lowest" {% if sort == 'lowest' %}style="color:var(--fg)"{% else %}style="color:var(--fg-dim)"{% endif %}>lowest</a>
-  </span>
-</div>
-
-<table class="data-table">
+{% if scans %}
+<h2 id="pages">Every page read</h2>
+<nav class="filters" aria-label="Sort pages">
+  <span class="quiet">Sort by</span>
+  <a href="?sort=recent#pages" {% if sort == 'recent' %}aria-current="true"{% endif %}>most recent</a>
+  <a href="?sort=highest#pages" {% if sort == 'highest' %}aria-current="true"{% endif %}>highest score</a>
+  <a href="?sort=lowest#pages" {% if sort == 'lowest' %}aria-current="true"{% endif %}>lowest score</a>
+</nav>
+<div class="table-wrap">
+<table class="ledger">
   <thead>
-    <tr>
-      <th>url</th>
-      <th>index</th>
-      <th>words</th>
-      <th>scanned</th>
-    </tr>
+    <tr><th scope="col">page</th><th scope="col">score</th><th scope="col" class="num hide-sm">words</th><th scope="col" class="hide-sm">read on</th></tr>
   </thead>
   <tbody>
     {% for scan in scans %}
     {% set s = scan.score %}
-    {% if s >= 65 %}{% set sc = "c-red" %}{% set bc = "#f87171" %}
-    {% elif s >= 35 %}{% set sc = "c-yellow" %}{% set bc = "#facc15" %}
-    {% else %}{% set sc = "c-green" %}{% set bc = "#4ade80" %}{% endif %}
     <tr>
-      <td style="max-width:420px; overflow:hidden; text-overflow:ellipsis; white-space:nowrap;">
-        <a href="{{ scan.url }}" target="_blank" title="{{ scan.url }}">
-          {{ scan.url | replace('https://', '') | replace('http://', '') }}
-        </a>
-      </td>
-      <td>
-        <div class="score-bar-wrap">
-          <div class="score-bar" style="width:50px">
-            <div class="score-bar-fill" style="width:{{ s }}%; background:{{ bc }};"></div>
-          </div>
-          <span class="{{ sc }}" style="font-weight:bold">{{ s }}</span>
-        </div>
-      </td>
-      <td class="c-dim">{{ scan.word_count }}</td>
-      <td class="c-dim" style="font-size:0.75rem">{{ scan.scanned_at[:10] if scan.scanned_at else '—' }}</td>
+      <td class="url"><a href="{{ scan.url }}" target="_blank" rel="noopener" title="{{ scan.url }}">{{ scan.url | replace('https://', '') | replace('http://', '') }}</a></td>
+      <td><span class="score band-{{ s | band }}"><b>{{ s }}</b><span class="rule" aria-hidden="true"><i style="width:{{ s }}%"></i></span></span></td>
+      <td class="num quiet hide-sm">{{ "{:,}".format(scan.word_count or 0) }}</td>
+      <td class="quiet small hide-sm">{{ scan.scanned_at[:10] if scan.scanned_at else '—' }}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 {% endif %}
 
 {% if admin_key_set %}
-<details style="margin-top:3rem; border:1px solid var(--border); padding:0.75rem 1rem;">
-  <summary style="cursor:pointer; color:var(--fg-dim); font-size:0.8rem;">⚙ admin</summary>
+<details class="admin">
+  <summary>Admin</summary>
   <form method="post" action="/admin/delete-domain"
-        onsubmit="return confirm('Delete ALL scans for {{ domain }}? This cannot be undone.');"
-        style="display:flex; gap:0.5rem; align-items:center; margin-top:0.75rem; flex-wrap:wrap;">
+        onsubmit="return confirm('Delete all {{ stats.scans }} scans for {{ domain }}? This cannot be undone.');">
     <input type="hidden" name="domain" value="{{ domain }}">
-    <input type="password" name="admin_key" placeholder="admin key" required
-           style="font-size:0.8rem; padding:0.3rem 0.5rem; background:var(--bg-card); border:1px solid var(--border); color:var(--fg); width:180px;">
-    <button type="submit"
-            style="font-size:0.8rem; padding:0.3rem 0.75rem; background:#7f1d1d; color:#fca5a5; border:1px solid #991b1b; cursor:pointer;">
-      delete domain
-    </button>
-    <span class="c-dim" style="font-size:0.75rem;">removes all {{ stats.scans }} scans for {{ domain }}</span>
+    <label for="admin_key" class="quiet">Admin key</label>
+    <input id="admin_key" type="password" name="admin_key" required>
+    <button class="btn danger" type="submit">Delete {{ domain }}</button>
+    <span>Removes all {{ stats.scans }} scans.</span>
   </form>
 </details>
 {% endif %}

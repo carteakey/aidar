@@ -2,43 +2,84 @@
 {% block title %}{{ pattern.name }} — aidar.lol{% endblock %}
 
 {% block content %}
-<div class="section-header">
-  <span class="section-title"><a href="/patterns">patterns</a> / {{ pattern.id }}</span>
-  <span class="c-dim" style="font-size:0.75rem">version {{ pattern.version }} · {{ pattern.category }}</span>
+<p class="crumbs"><a href="/patterns">Patterns</a> / <a href="/patterns#{{ pattern.category }}">{{ pattern.category }}</a></p>
+<h1>{{ pattern.name }}</h1>
+<p class="lede" style="margin-top:0.75rem">{{ pattern.description }}</p>
+
+<div class="facts">
+  <span>measured by <b>{{ pattern.detection_type | replace('_', ' ') }}</b></span>
+  <span>severity <b>{{ pattern.severity }}</b></span>
+  <span>weight in family <b>{{ pattern.weight }}</b></span>
+  <span>version <b>{{ pattern.version }}</b></span>
+  {% if detail.summary %}<span>seen on <b>{{ "{:,}".format(detail.summary.occurrences) }}</b> pages, average strength <b class="band-{{ detail.summary.avg_score | nband }}">{{ "%.2f"|format(detail.summary.avg_score) }}</b></span>{% endif %}
 </div>
 
-<div class="domain-hero">
-  <div class="domain-name">{{ pattern.name }}</div>
-  <div class="domain-meta">{{ pattern.description }}</div>
+{% if signal.terms or signal.regexes %}
+<h2>What it matches</h2>
+{% if signal.terms %}
+<div class="terms">
+  {% for t in signal.terms %}<code>{{ t }}</code>{% endfor %}
+  {% if signal.terms_more %}<span class="quiet small">and {{ signal.terms_more }} more</span>{% endif %}
 </div>
-
-<div class="metric-grid">
-  <div class="metric-cell"><div class="metric-value">{{ detail.summary.occurrences if detail.summary else 0 }}</div><div class="metric-label">stored observations</div></div>
-  <div class="metric-cell"><div class="metric-value">{{ "%.2f"|format(detail.summary.avg_score) if detail.summary else "—" }}</div><div class="metric-label">avg normalized score</div></div>
-  <div class="metric-cell"><div class="metric-value">{{ detail.summary.version if detail.summary else pattern.version }}</div><div class="metric-label">stored version</div></div>
+{% endif %}
+{% if signal.regexes %}
+<div class="terms">
+  {% for r in signal.regexes %}<code>{{ r }}</code>{% endfor %}
+  {% if signal.regexes_more %}<span class="quiet small">and {{ signal.regexes_more }} more</span>{% endif %}
 </div>
+{% endif %}
+{% elif signal.metric %}
+<h2>What it measures</h2>
+<p>The <code>{{ signal.metric }}</code> metric, computed over the whole page.</p>
+{% endif %}
 
-<div class="section-header"><span class="section-title">thresholds and evidence</span></div>
-<p class="c-dim" style="font-size:0.8rem;margin-bottom:1rem;">
-  Thresholds are configuration heuristics until benchmark calibration publishes evidence.
-  Scores are stylistic index signals and do not establish authorship.
+{% if signal.low is not none and signal.high is not none %}
+<h2>How a page is scored</h2>
+<p class="prose">
+  {% if signal.per_n_words %}aidar counts matches per {{ "{:,}".format(signal.per_n_words) }} words.{% else %}aidar reads the raw metric value.{% endif %}
+  At {{ signal.low }} or below the pattern scores 0. At {{ signal.high }} or above it scores 1. In between, the score rises in a straight line.
 </p>
-<table class="data-table">
-  <thead><tr><th>page</th><th>raw value</th><th>normalized</th><th>scanned</th></tr></thead>
+<div class="scale" aria-hidden="true">
+  <div class="scale-bar"><span></span><span></span><span></span></div>
+  <div class="scale-labels"><span>0 &le; {{ signal.low }}</span><span>rising</span><span>1 &ge; {{ signal.high }}</span></div>
+</div>
+<p class="quiet small">These cut-offs are hand-tuned. They don't come from a benchmark yet, and a high score is a style signal, not proof of who wrote the page.</p>
+{% endif %}
+
+<h2>Recent pages it fired on</h2>
+<div class="table-wrap">
+<table class="ledger">
+  <thead><tr><th scope="col">page</th><th scope="col" class="num">raw</th><th scope="col" class="num">strength</th><th scope="col" class="hide-sm">read on</th></tr></thead>
   <tbody>
   {% for row in detail.evidence %}
   <tr>
-    <td>{% if row.url %}<a href="{{ row.url }}">{{ row.url }}</a>{% else %}{{ row.domain }}{% endif %}</td>
-    <td>{{ "%.3f"|format(row.raw_value or 0) }}</td>
-    <td>{{ "%.3f"|format(row.norm_score or 0) }}</td>
-    <td class="c-dim">{{ row.scanned_at[:10] if row.scanned_at else "—" }}</td>
+    <td class="url">{% if row.url %}<a href="{{ row.url }}" target="_blank" rel="noopener" title="{{ row.url }}">{{ row.url | replace('https://', '') | replace('http://', '') }}</a>{% else %}{{ row.domain }}{% endif %}</td>
+    <td class="num">{{ "%.2f"|format(row.raw_value or 0) }}</td>
+    <td class="num band-{{ (row.norm_score or 0) | nband }}">{{ "%.2f"|format(row.norm_score or 0) }}</td>
+    <td class="quiet small hide-sm">{{ row.scanned_at[:10] if row.scanned_at else "—" }}</td>
   </tr>
-  {% else %}<tr><td colspan="4" class="c-dim">No persisted observations yet.</td></tr>{% endfor %}
+  {% else %}
+  <tr><td colspan="4" class="quiet">No pages read yet.</td></tr>
+  {% endfor %}
   </tbody>
 </table>
+</div>
 
-{% if references %}
-<div class="section-header" style="margin-top:2rem"><span class="section-title">references</span></div>
-<ul class="reference-list">{% for ref in references %}<li><a href="{{ ref }}">{{ ref }}</a></li>{% endfor %}</ul>
+{% if sources or references %}
+<h2>Where it comes from</h2>
+<ul class="source-list">
+  {% for s in sources %}
+  <li>
+    <a href="{{ s.url or s.locator }}">{{ s.name }}</a>
+    <div class="meta">{{ s.kind }}{% if s.license %}, {{ s.license }}{% endif %}</div>
+  </li>
+  {% endfor %}
+  {% set source_urls = sources | map(attribute='url') | list %}
+  {% for ref in references if ref not in source_urls %}
+  <li><a href="{{ ref }}">{{ ref }}</a></li>
+  {% endfor %}
+</ul>
 {% endif %}
+
+<p class="small quiet" style="margin-top:2rem"><a href="https://github.com/carteakey/aidar/tree/main/patterns/{{ pattern.category }}">Edit this pattern on GitHub</a></p>
 {% endblock %}

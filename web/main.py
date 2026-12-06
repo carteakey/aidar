@@ -29,6 +29,7 @@ from aidar.db.queries import (
     get_pattern_stats,
     get_recent_scans,
 )
+from aidar.models.config import AppConfig
 
 DB_PATH = os.environ.get("AIDAR_DB", "aidar.db")
 ADMIN_KEY = os.environ.get("AIDAR_ADMIN_KEY", "")
@@ -36,8 +37,142 @@ ADMIN_KEY = os.environ.get("AIDAR_ADMIN_KEY", "")
 app = FastAPI(title="aidar.lol", docs_url=None, redoc_url=None)
 
 BASE_DIR = Path(__file__).parent
+REPO_DIR = BASE_DIR.parent
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
+
+# ── Score bands ──────────────────────────────────────────────────────────────
+# One source of truth for colour and wording, taken from the scorer's own label
+# thresholds (0-15 LIKELY HUMAN, 16-29 UNCERTAIN, 30+ LIKELY AI). The old
+# templates coloured at 35/65 while labelling at 15/30, so a 25 showed green
+# next to an UNCERTAIN label.
+HUMAN_MAX = AppConfig.likely_human_threshold
+AI_MIN = AppConfig.likely_ai_threshold
+
+
+def score_band(score: float | int | None) -> str:
+    """Aggregate 0-100 index -> 'human' | 'mixed' | 'ai'."""
+    s = float(score or 0)
+    if s <= HUMAN_MAX:
+        return "human"
+    if s >= AI_MIN:
+        return "ai"
+    return "mixed"
+
+
+def norm_band(value: float | None) -> str:
+    """Normalized 0-1 category/pattern score -> 'human' | 'mixed' | 'ai'."""
+    v = float(value or 0)
+    if v >= 0.65:
+        return "ai"
+    if v >= 0.35:
+        return "mixed"
+    return "human"
+
+
+BAND_LABEL = {"human": "LIKELY HUMAN", "mixed": "UNCERTAIN", "ai": "LIKELY AI"}
+
+# The editor's margin note on a domain, by band. Rotated by domain so a
+# leaderboard of neighbours doesn't read as one canned line.
+VERDICTS = {
+    "human": [
+        "Reads like a person. Probably a typo in here somewhere.",
+        "Clean. A few em dashes, all of them earned.",
+        "Nothing to flag. Someone still writes their own drafts.",
+    ],
+    "mixed": [
+        "Some tells. Could be a person who reads a lot of LinkedIn.",
+        "Hedged in places. Worth a second read.",
+        "Half the drafts need a red pen. Half don't.",
+    ],
+    "ai": [
+        "Delve detected. Tapestry suspected.",
+        "It's not just a blog, it's a rich tapestry of em dashes.",
+        "This one needs a red pen and a long walk.",
+    ],
+}
+
+
+def verdict_for(domain: str, score: float | int | None) -> str:
+    lines = VERDICTS[score_band(score)]
+    return lines[sum(map(ord, domain)) % len(lines)]
+
+
+templates.env.filters["band"] = score_band
+templates.env.filters["nband"] = norm_band
+templates.env.globals["BAND_LABEL"] = BAND_LABEL
+templates.env.globals["HUMAN_MAX"] = HUMAN_MAX
+templates.env.globals["AI_MIN"] = AI_MIN
+
+
+def _trend_chart(trend: list[dict], width: int = 720, height: int = 180) -> dict | None:
+    """Plot geometry for the score-over-time chart: one dot per dated article,
+    a rolling mean line, and the two label thresholds as ruled lines."""
+    rows = [r for r in trend if r.get("published_date") and r.get("score") is not None]
+    if len(rows) < 2:
+        return None
+    rows = rows[-160:]
+    pad_l, pad_r, pad_t, pad_b = 34, 10, 10, 24
+    plot_w, plot_h = width - pad_l - pad_r, height - pad_t - pad_b
+    top = max(AI_MIN + 10, max(int(r["score"]) for r in rows) + 5)
+
+    def y(score: float) -> float:
+        return round(pad_t + plot_h * (1 - min(score, top) / top), 1)
+
+    n = len(rows)
+    points = []
+    for i, r in enumerate(rows):
+        x = round(pad_l + plot_w * (i / (n - 1)), 1)
+        title = r.get("title") or r.get("url") or ""
+        points.append(
+            {
+                "x": x,
+                "y": y(r["score"]),
+                "band": score_band(r["score"]),
+                "tip": f"{str(r['published_date'])[:10]} · {r['score']}/100 · {title}"[:160],
+                "url": r.get("url"),
+            }
+        )
+    window = max(3, n // 12)
+    rolling = []
+    for i in range(n):
+        chunk = rows[max(0, i - window + 1) : i + 1]
+        rolling.append(f"{points[i]['x']},{y(sum(c['score'] for c in chunk) / len(chunk))}")
+    half = n // 2
+    early = sum(r["score"] for r in rows[:half]) / max(half, 1)
+    late = sum(r["score"] for r in rows[half:]) / max(n - half, 1)
+    return {
+        "width": width,
+        "height": height,
+        "points": points,
+        "rolling": " ".join(rolling),
+        "ai_y": y(AI_MIN),
+        "human_y": y(HUMAN_MAX),
+        "pad_l": pad_l,
+        "right": width - pad_r,
+        "bottom": height - pad_b,
+        "first": str(rows[0]["published_date"])[:7],
+        "last": str(rows[-1]["published_date"])[:7],
+        "drift": round(late - early, 1),
+        "count": n,
+        "total": len(trend),
+    }
+
+
+def load_sources() -> list[dict]:
+    """sources.yaml: the upstream lists and papers the patterns credit."""
+    import yaml
+
+    path = Path(os.environ.get("AIDAR_SOURCES", REPO_DIR / "sources.yaml"))
+    try:
+        data = yaml.safe_load(path.read_text()) or {}
+    except (OSError, yaml.YAMLError):
+        return []
+    return [s for s in data.get("sources") or [] if isinstance(s, dict) and s.get("id")]
+
+
+def _pattern_sources(pattern_id: str) -> list[dict]:
+    return [s for s in load_sources() if pattern_id in (s.get("derived_patterns") or [])]
 
 # In-memory scan status (per-dyno). NOTE: on Heroku without Postgres,
 # scans are written to an ephemeral SQLite and won't survive a dyno restart.
@@ -144,11 +279,9 @@ async def healthz() -> dict[str, str]:
     return {"status": "ok", "read_only": "true" if _read_only() else "false"}
 
 
-@app.get("/", response_class=HTMLResponse)
-async def index(request: Request, q: str = "", page: int = 1, limit: int = 50, label: str = ""):
-    allowed_labels = {"LIKELY AI", "UNCERTAIN", "LIKELY HUMAN"}
-    if label and label not in allowed_labels:
-        raise HTTPException(status_code=400, detail="Invalid label filter")
+def _index_context(
+    request: Request, q: str = "", page: int = 1, limit: int = 50, label: str = ""
+) -> dict:
     page = max(page, 1)
     limit = max(1, min(limit, 100))
     conn = get_conn()
@@ -160,22 +293,29 @@ async def index(request: Request, q: str = "", page: int = 1, limit: int = 50, l
         offset=(page - 1) * limit,
         label_filter=label_filter,
     )
-    stats = get_global_stats(conn)
-    total_pages = max((total_domains + limit - 1) // limit, 1)
+    return {
+        "request": request,
+        "leaderboard": leaderboard,
+        "stats": get_global_stats(conn),
+        "q": q,
+        "label": label,
+        "page": page,
+        "limit": limit,
+        "total_domains": total_domains,
+        "total_pages": max((total_domains + limit - 1) // limit, 1),
+        "read_only": _read_only(),
+    }
+
+
+@app.get("/", response_class=HTMLResponse)
+async def index(request: Request, q: str = "", page: int = 1, limit: int = 50, label: str = ""):
+    allowed_labels = {"LIKELY AI", "UNCERTAIN", "LIKELY HUMAN"}
+    if label and label not in allowed_labels:
+        raise HTTPException(status_code=400, detail="Invalid label filter")
     return templates.TemplateResponse(
         request=request,
         name="index.html",
-        context={
-            "request": request,
-            "leaderboard": leaderboard,
-            "stats": stats,
-            "q": q,
-            "label": label,
-            "page": page,
-            "limit": limit,
-            "total_domains": total_domains,
-            "total_pages": total_pages,
-        },
+        context=_index_context(request, q=q, page=page, limit=limit, label=label),
     )
 
 
@@ -188,16 +328,10 @@ async def submit_site(request: Request, background_tasks: BackgroundTasks):
     form = await request.form()
     domain = _normalize_submitted_domain(str(form.get("domain", "")))
     if not domain:
-        conn = get_conn()
+        context = _index_context(request)
+        context["submit_error"] = "Enter a domain, like example.com."
         return templates.TemplateResponse(
-            request=request,
-            name="index.html",
-            context={
-                "request": request,
-                "leaderboard": get_domain_leaderboard(conn, limit=100),
-                "stats": get_global_stats(conn),
-                "submit_error": "Enter a domain.",
-            },
+            request=request, name="index.html", context=context, status_code=400
         )
 
     # Rate limit: already in flight?
@@ -238,7 +372,12 @@ async def domain_page(request: Request, domain: str, sort: str = "recent"):
         return templates.TemplateResponse(
             request=request,
             name="domain_missing.html",
-            context={"request": request, "domain": domain, "scan_status": scan_status},
+            context={
+                "request": request,
+                "domain": domain,
+                "scan_status": scan_status,
+                "read_only": _read_only(),
+            },
             status_code=status_code,
         )
     sort = sort if sort in ("recent", "highest", "lowest") else "recent"
@@ -287,10 +426,39 @@ async def domain_page(request: Request, domain: str, sort: str = "recent"):
             "top_pages": top_pages,
             "bottom_pages": bottom_pages,
             "strongest_patterns": strongest_patterns,
+            "category_avgs": _category_averages(scans[:20]),
+            "chart": _trend_chart(trend),
+            "verdict": verdict_for(domain, stats.get("avg_score")),
             "sort": sort,
             "admin_key_set": bool(ADMIN_KEY),
         },
     )
+
+
+CATEGORY_ORDER = ["tropes", "phrases", "punctuation", "structure", "vocabulary", "emoji"]
+CATEGORY_BLURB = {
+    "tropes": "stock rhetorical moves",
+    "phrases": "hedges and idioms",
+    "punctuation": "em dashes and friends",
+    "structure": "bullets, headers, rhythm",
+    "vocabulary": "word choice and register",
+    "emoji": "emoji density",
+}
+templates.env.globals["CATEGORY_BLURB"] = CATEGORY_BLURB
+
+
+def _category_averages(scans: list[dict]) -> list[dict]:
+    """Average category scores over recent scans, in a fixed display order."""
+    out = []
+    for cat in CATEGORY_ORDER:
+        vals = [
+            float(s["categories"][cat])
+            for s in scans
+            if isinstance(s.get("categories"), dict) and cat in s["categories"]
+        ]
+        if vals:
+            out.append({"name": cat, "value": sum(vals) / len(vals)})
+    return out
 
 
 @app.post("/admin/delete-domain", response_class=HTMLResponse)
@@ -331,11 +499,56 @@ async def patterns_page(request: Request):
             "severity": pat.severity,
         }
 
+    # Group every loaded pattern by category; attach corpus stats where they exist.
+    observed = {p["pattern_id"]: p for p in pattern_stats}
+    groups = []
+    for cat in CATEGORY_ORDER:
+        rows = []
+        for pid, meta in catalog.items():
+            if meta["category"] != cat:
+                continue
+            seen = observed.get(pid)
+            rows.append(
+                {
+                    "id": pid,
+                    **meta,
+                    "avg_score": seen["avg_score"] if seen else None,
+                    "occurrences": seen["occurrences"] if seen else 0,
+                }
+            )
+        rows.sort(key=lambda r: (r["avg_score"] is None, -(r["avg_score"] or 0), r["id"]))
+        if rows:
+            groups.append({"name": cat, "patterns": rows})
+
     return templates.TemplateResponse(
         request=request,
         name="patterns.html",
-        context={"request": request, "patterns": pattern_stats, "stats": global_stats, "catalog": catalog},
+        context={
+            "request": request,
+            "groups": groups,
+            "has_observations": bool(pattern_stats),
+            "pattern_count": len(catalog),
+            "stats": global_stats,
+        },
     )
+
+
+def _signal_sample(pattern) -> dict:  # noqa: ANN001 - PatternDef
+    """What the detector looks for, in a form a reader can scan: sample terms or
+    regexes, the per-N-words rate, and the low/high normalisation thresholds."""
+    params = pattern.params or {}
+    terms = params.get("terms") or []
+    regexes = params.get("patterns") or []
+    return {
+        "terms": [str(t) for t in terms[:18]],
+        "terms_more": max(len(terms) - 18, 0),
+        "regexes": [str(r) for r in regexes[:6]],
+        "regexes_more": max(len(regexes) - 6, 0),
+        "metric": params.get("metric"),
+        "per_n_words": params.get("per_n_words"),
+        "low": params.get("threshold_low"),
+        "high": params.get("threshold_high"),
+    }
 
 
 @app.get("/patterns/{pattern_id}", response_class=HTMLResponse)
@@ -354,7 +567,26 @@ async def pattern_detail_page(request: Request, pattern_id: str):
             "pattern": pattern,
             "detail": detail,
             "references": pattern.references,
+            "sources": _pattern_sources(pattern_id),
+            "signal": _signal_sample(pattern),
         },
+    )
+
+
+@app.get("/sources", response_class=HTMLResponse)
+async def sources_page(request: Request):
+    analyzer, _ = _get_analyzer()
+    names = {p.id: p.name for p in analyzer.registry.all_patterns()}
+    sources = load_sources()
+    for s in sources:
+        s["patterns"] = [
+            {"id": pid, "name": names.get(pid, pid)} for pid in s.get("derived_patterns") or []
+        ]
+    sources.sort(key=lambda s: (-len(s["patterns"]), str(s.get("name", s["id"])).lower()))
+    return templates.TemplateResponse(
+        request=request,
+        name="sources.html",
+        context={"request": request, "sources": sources},
     )
 
 
@@ -489,12 +721,7 @@ async def badge(domain: str):
     else:
         avg = stats["avg_score"]
         right_text = f"{avg}/100"
-        if avg >= 65:
-            color = "#e05d44"
-        elif avg >= 35:
-            color = "#dfb317"
-        else:
-            color = "#4c9"
+        color = {"ai": "#c8102e", "mixed": "#b7791f", "human": "#2f7d5b"}[score_band(avg)]
 
     left = "aidar"
     lw = len(left) * 7 + 10  # approx pixel width of left label
@@ -532,12 +759,11 @@ async def og_image(domain: str):
     from PIL import Image, ImageDraw, ImageFont
 
     W, H = 1200, 630
-    BG = (10, 10, 10)
-    FG = (212, 212, 212)
-    DIM = (102, 102, 102)
-    GREEN = (74, 222, 128)
-    YELLOW = (250, 204, 21)
-    RED = (248, 113, 113)
+    BG = (243, 245, 247)  # proof paper
+    FG = (30, 34, 48)  # ink
+    DIM = (106, 116, 135)
+    RULE = (201, 211, 222)
+    BAND_RGB = {"ai": (200, 16, 46), "mixed": (183, 121, 31), "human": (47, 125, 91)}
 
     conn = get_conn()
     stats = get_domain_stats(conn, domain)
@@ -545,6 +771,10 @@ async def og_image(domain: str):
 
     img = Image.new("RGB", (W, H), BG)
     draw = ImageDraw.Draw(img)
+    # Ruled manuscript lines and the red margin rule
+    for yy in range(96, H, 48):
+        draw.line([(0, yy), (W, yy)], fill=RULE, width=1)
+    draw.line([(120, 0), (120, H)], fill=(232, 160, 170), width=2)
 
     # Try to load a decent font; fall back to default
     try:
@@ -559,7 +789,7 @@ async def og_image(domain: str):
         font_sm = ImageFont.load_default(size=24)
 
     # Top-left brand
-    draw.text((60, 50), "aidar.lol", font=font_sm, fill=GREEN)
+    draw.text((150, 50), "aidar.lol", font=font_sm, fill=FG)
 
     # Domain name (centered, possibly truncated)
     disp_domain = domain if len(domain) <= 30 else domain[:28] + "…"
@@ -570,22 +800,26 @@ async def og_image(domain: str):
     # Score (big, centered)
     if avg is not None:
         score_text = str(int(avg))
-        color = RED if avg >= 65 else (YELLOW if avg >= 35 else GREEN)
+        band = score_band(avg)
+        color = BAND_RGB[band]
         bbox2 = draw.textbbox((0, 0), score_text, font=font_big)
         sw = bbox2[2] - bbox2[0]
         draw.text(((W - sw) // 2, 270), score_text, font=font_big, fill=color)
+        # The editor's ring around the grade
+        cx, cy, r = W // 2, 270 + (bbox2[3] + bbox2[1]) // 2, max(sw, 110) // 2 + 34
+        draw.ellipse([cx - r, cy - r + 6, cx + r + 8, cy + r - 4], outline=color, width=5)
 
         # Label below score
-        label = "LIKELY AI" if avg >= 65 else ("MIXED SIGNALS" if avg >= 35 else "MOSTLY HUMAN")
+        label = BAND_LABEL[band]
         bbox3 = draw.textbbox((0, 0), label, font=font_sm)
         lw2 = bbox3[2] - bbox3[0]
-        draw.text(((W - lw2) // 2, 390), label, font=font_sm, fill=color)
+        draw.text(((W - lw2) // 2, 425), label, font=font_sm, fill=color)
 
         scans = stats.get("scans", 0)
-        sub_text = f"avg ai index across {scans} pages"
+        sub_text = f"stylistic index across {scans} pages"
         bbox4 = draw.textbbox((0, 0), sub_text, font=font_sm)
         sw2 = bbox4[2] - bbox4[0]
-        draw.text(((W - sw2) // 2, 440), sub_text, font=font_sm, fill=DIM)
+        draw.text(((W - sw2) // 2, 470), sub_text, font=font_sm, fill=DIM)
     else:
         msg = "not yet scanned"
         bbox2 = draw.textbbox((0, 0), msg, font=font_med)
