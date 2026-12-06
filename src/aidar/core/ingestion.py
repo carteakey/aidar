@@ -116,6 +116,12 @@ class ScanSummary:
         }
 
 
+
+# Pages shorter than this are skipped. Per-word rates on very short pages swing
+# wildly (an 86-word link post once scored 700 passives per 100 sentences), so
+# a score from one says more about its length than its style.
+MIN_WORDS = 300
+
 def classify_url(url: str, base_url: str | None = None) -> str | None:
     parsed = urlparse(url)
     if parsed.scheme not in {"http", "https"} or not parsed.netloc:
@@ -182,7 +188,7 @@ async def scan_one(
     semaphore: asyncio.Semaphore,
     *,
     delay: float = 0.0,
-    min_words: int = 50,
+    min_words: int = MIN_WORDS,
 ) -> ScanOutcome:
     async with semaphore:
         try:
@@ -219,7 +225,7 @@ async def scan_urls(
     *,
     concurrency: int = 10,
     delay: float = 0.0,
-    min_words: int = 50,
+    min_words: int = MIN_WORDS,
     client: httpx.AsyncClient | None = None,
 ) -> list[ScanOutcome]:
     semaphore = asyncio.Semaphore(concurrency)

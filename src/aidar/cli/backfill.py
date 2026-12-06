@@ -7,7 +7,7 @@ import click
 
 from aidar.cli._dates import parse_iso_date
 from aidar.cli.main import aidar
-from aidar.core.ingestion import ScanSummary, scan_urls
+from aidar.core.ingestion import MIN_WORDS, ScanSummary, scan_urls
 from aidar.core.wayback import WaybackError, discover_wayback_snapshots
 
 
@@ -16,7 +16,7 @@ from aidar.core.wayback import WaybackError, discover_wayback_snapshots
 @click.option("--db", "db_path", default="aidar.db", show_default=True)
 @click.option("--limit", type=click.IntRange(min=1), default=None)
 @click.option("--concurrency", type=click.IntRange(min=1), default=5, show_default=True)
-@click.option("--min-words", type=click.IntRange(min=1), default=50, show_default=True)
+@click.option("--min-words", type=click.IntRange(min=1), default=MIN_WORDS, show_default=True)
 @click.option(
     "--skip-existing/--rescan-existing",
     default=False,

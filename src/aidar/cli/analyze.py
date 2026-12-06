@@ -7,6 +7,7 @@ import click
 
 from aidar.cli.main import aidar
 from aidar.core.fetcher import FetchError, FetchResult, count_words, fetch_url, read_file
+from aidar.core.ingestion import MIN_WORDS
 from aidar.core.scorer import compare_model_profile, compute_aggregate
 from aidar.output.formatters import to_json
 from aidar.output.renderer import render_error, render_result
@@ -28,7 +29,7 @@ from aidar.patterns.loader import PatternLoadError, load_model_profile
 )
 @click.option(
     "--min-words",
-    default=100,
+    default=MIN_WORDS,
     show_default=True,
     help="Minimum word count; warn if below this",
 )

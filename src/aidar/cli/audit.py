@@ -6,7 +6,7 @@ from collections import Counter
 import click
 
 from aidar.cli.main import aidar
-from aidar.core.ingestion import classify_url
+from aidar.core.ingestion import MIN_WORDS, classify_url
 from aidar.db.database import get_connection
 
 
@@ -14,7 +14,7 @@ from aidar.db.database import get_connection
 @click.option("--db", "db_path", default="aidar.db", show_default=True)
 @click.option(
     "--min-words",
-    default=50,
+    default=MIN_WORDS,
     show_default=True,
     help="Flag stored rows below this extracted word count.",
 )

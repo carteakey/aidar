@@ -1,6 +1,6 @@
 id: question_avoidance
 name: Question Avoidance
-version: 2
+version: 3
 description: >
   Human writers ask questions — rhetorical, direct, conversational. AI-generated
   text almost never asks questions; it answers them. Near-zero question rates in
@@ -9,11 +9,15 @@ description: >
   Note: technical/instructional content naturally has fewer questions — weight
   this lower for documentation-style content.
 category: structure
-weight: 0.20
+# Weight 0 since 2026-12-06: measured and shown, but not scored. On six real
+# sites it fired as hard on hand-written personal blogs as on marketing copy,
+# so it raised every score without separating them. Re-weight from benchmark
+# results (github.com/carteakey/aidar/issues/2).
+weight: 0.0
 detection_type: linguistic
 severity: low
 params:
   metric: question_rate
   threshold_low: 0.0    # used internally; actual scoring is in the detector
-  threshold_high: 0.08  # >8% questions → fully human-like → score 0
+  threshold_high: 0.03  # >=3% questions → score 0 (v2 used 8%, which nearly every page fell under)
   score_cap: 0.70       # max score capped — 0% questions is common in human technical writing

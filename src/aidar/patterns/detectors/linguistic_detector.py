@@ -29,9 +29,26 @@ _QUESTION_SENTENCE_RE = re.compile(r"[^.!?]*\?")
 _NON_PROSE_LINE_RE = re.compile(r"^\s*(?:#{1,6}\s|[-*+]\s|\d+[.)]\s|\|)")
 _WORD_RE = re.compile(r"[A-Za-z][A-Za-z'-]*")
 _FIRST_PERSON_RE = re.compile(r"\b(?:i|me|my|mine|myself|we|us|our|ours|ourselves)\b", re.IGNORECASE)
+# A form of "be"/"get", at most two adverbs, then a past participle. The old
+# version allowed any two words in between and any word ending in -en or -ed,
+# so "is often", "are seven" and "was a garden" all counted as passive and the
+# most personal blogs scored highest. Participles are now a regular -ed form
+# (minus common -ed words that aren't participles) or a listed irregular one.
+_NOT_PARTICIPLE_ED = (
+    "need|needed|indeed|feed|speed|seed|bleed|breed|proceed|exceed|succeed|"
+    "hundred|sacred|naked|wicked|rugged|kindred|bed|red|shed|wed"
+)
+_IRREGULAR_PARTICIPLES = (
+    "written|known|seen|made|given|taken|done|built|found|held|kept|left|lost|"
+    "paid|sent|shown|sold|spent|told|thought|bought|brought|caught|taught|"
+    "chosen|driven|eaten|broken|spoken|stolen|forgotten|hidden|beaten|drawn|"
+    "grown|thrown|worn|torn|born|bound|led|meant|understood|won|sung|begun|"
+    "become|forbidden|frozen|woken|ridden|shaken|mistaken|overtaken"
+)
 _PASSIVE_RE = re.compile(
-    r"\b(?:am|is|are|was|were|be|been|being|get|gets|got|gotten)"
-    r"\s+(?:\w+\s+){0,2}(?:[a-z]{3,}(?:ed|en)|written|known|seen|made|given|taken)\b",
+    r"\b(?:am|is|are|was|were|be|been|being|get|gets|got|gotten)\s+"
+    r"(?:(?:\w+ly|not|also|often|always|never|already|still|just|being|been)\s+){0,2}"
+    r"(?:(?!(?:" + _NOT_PARTICIPLE_ED + r")\b)[a-z]{2,}ed|" + _IRREGULAR_PARTICIPLES + r")\b",
     re.IGNORECASE,
 )
 

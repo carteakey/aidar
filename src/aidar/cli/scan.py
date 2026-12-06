@@ -9,7 +9,7 @@ from rich.console import Console
 
 from aidar.cli.main import aidar
 from aidar.core.analyzer import Analyzer
-from aidar.core.ingestion import ScanOutcome, ScanSummary, filter_prose_urls, scan_urls
+from aidar.core.ingestion import MIN_WORDS, ScanOutcome, ScanSummary, filter_prose_urls, scan_urls
 from aidar.models.config import AppConfig
 from aidar.output.renderer import render_comparison_table
 
@@ -58,7 +58,7 @@ console = Console()
 )
 @click.option(
     "--min-words",
-    default=50,
+    default=MIN_WORDS,
     show_default=True,
     help="Skip pages with fewer than this many extracted words (nav pages, stubs, etc.)",
 )
@@ -152,7 +152,7 @@ async def _bulk_scan(
     config: AppConfig,
     concurrency: int,
     delay: float,
-    min_words: int = 50,
+    min_words: int = MIN_WORDS,
 ) -> list[ScanOutcome]:
     return await scan_urls(
         urls,

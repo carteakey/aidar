@@ -75,3 +75,46 @@ def test_evidence_gated_patterns_are_deterministic() -> None:
 
 def test_default_weights_are_valid() -> None:
     WeightConfig().validate()
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "The bug was fixed yesterday.",
+        "It is often used in tests.",
+        "The post was written by Sam.",
+        "Data are not stored.",
+        "We got invited.",
+        "It has been widely adopted.",
+    ],
+)
+def test_passive_regex_matches_real_passives(sentence: str) -> None:
+    from aidar.patterns.detectors.linguistic_detector import _PASSIVE_RE
+
+    assert _PASSIVE_RE.search(sentence)
+
+
+@pytest.mark.parametrize(
+    "sentence",
+    [
+        "This is often true.",  # v1 read "often" as an -en participle
+        "There are seven ways.",
+        "It was a garden.",  # v1 allowed any two words before the participle
+        "We need it.",
+        "It is indeed hard.",
+        "The kids were happy.",
+    ],
+)
+def test_passive_regex_ignores_lookalikes(sentence: str) -> None:
+    from aidar.patterns.detectors.linguistic_detector import _PASSIVE_RE
+
+    assert not _PASSIVE_RE.search(sentence)
+
+
+def test_min_words_default_skips_short_pages() -> None:
+    from aidar.core.fetcher import FetchResult
+    from aidar.core.ingestion import MIN_WORDS, validate_fetch
+
+    assert MIN_WORDS == 300
+    assert validate_fetch(FetchResult(text="x", word_count=120), MIN_WORDS) == "short_text"
+    assert validate_fetch(FetchResult(text="x", word_count=400), MIN_WORDS) is None
