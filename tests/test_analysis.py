@@ -6,7 +6,7 @@ import pytest
 
 from aidar.core.analyzer import Analyzer
 from aidar.core.scorer import compute_aggregate
-from aidar.models.config import AppConfig, WeightConfig
+from aidar.models.config import AppConfig, ClusterParams, WeightConfig
 from aidar.models.result import PatternResult
 from aidar.patterns.loader import load_patterns, load_weight_config
 from aidar.patterns.registry import PatternRegistry
@@ -14,6 +14,8 @@ from aidar.patterns.registry import PatternRegistry
 
 def test_analyzer_aggregate_preserves_pattern_weights() -> None:
     analyzer = Analyzer.__new__(Analyzer)
+    analyzer.aggregation = "mean"
+    analyzer.cluster = ClusterParams()
     results = [
         PatternResult("light", "phrases", 1.0, 0.2, 0.2, "hit"),
         PatternResult("strong", "phrases", 1.0, 1.0, 0.8, "hit"),

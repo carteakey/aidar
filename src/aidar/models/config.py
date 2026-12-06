@@ -21,7 +21,7 @@ class WeightConfig:
     punctuation: float = 0.15
     structure: float = 0.10
     vocabulary: float = 0.10
-    emoji: float = 0.10
+    emoji: float = 0.05
     aggregation: str = "mean"  # see AGGREGATION_MODES; default keeps current behaviour
     cluster: ClusterParams = ClusterParams()
 

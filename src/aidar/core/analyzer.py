@@ -1,5 +1,7 @@
 from __future__ import annotations
 
+from collections.abc import Callable
+
 from aidar.models.config import AGGREGATION_MODES, ClusterParams
 from aidar.models.result import PatternResult, ScoreVector
 from aidar.patterns.registry import PatternRegistry
@@ -119,7 +121,7 @@ class Analyzer:
         return self._score_vector(mean_plus_cluster, results)
 
     @staticmethod
-    def _score_vector(fn, results: list[PatternResult]) -> ScoreVector:
+    def _score_vector(fn: Callable[[str], float], results: list[PatternResult]) -> ScoreVector:
         return ScoreVector(
             **{cat: fn(cat) for cat in CATEGORIES},
             pattern_results=results,

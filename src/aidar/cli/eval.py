@@ -7,13 +7,16 @@ import statistics
 from collections import Counter
 from dataclasses import dataclass
 from pathlib import Path
+from typing import Any
 
 import click
 import yaml
 
 from aidar.cli.main import aidar
+from aidar.core.analyzer import Analyzer
 from aidar.core.fetcher import read_file
 from aidar.core.scorer import compute_aggregate
+from aidar.models.config import AppConfig
 
 _SLUG_DATE_PREFIX = re.compile(r"^\d{4}-\d{2}-\d{2}-")
 
@@ -153,8 +156,8 @@ def build_manifest_from_frontmatter(
 
 def score_rows(
     rows: list[dict[str, str]],
-    analyzer,
-    config,
+    analyzer: Analyzer,
+    config: AppConfig,
 ) -> tuple[list[DocScore], list[dict[str, str]]]:
     """Score every manifest row; one bad file becomes a skip, not a crash."""
     docs: list[DocScore] = []
@@ -210,7 +213,7 @@ def evaluate(docs: list[DocScore], positive: set[str], negative: set[str]) -> di
             "aidar_labels": dict(sorted(Counter(d.aidar_label for d in group).items())),
         }
 
-    pattern_rows = []
+    pattern_rows: list[dict[str, Any]] = []
     for pid in sorted({pid for d in docs for pid in d.normalized}):
         have = [d for d in docs if pid in d.normalized]
         have_pos = [d for d in have if d.label in positive]
@@ -385,6 +388,7 @@ def eval_command(
         rows = parse_manifest(manifest_path)
         source = str(manifest_path)
     else:
+        assert frontmatter_dir is not None and html_root is not None
         rows, build_skipped = build_manifest_from_frontmatter(frontmatter_dir, html_root, label_field)
         source = f"frontmatter:{frontmatter_dir}"
 
