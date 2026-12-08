@@ -66,46 +66,32 @@ def _get_analyzer():
     return _analyzer, _analyzer_config
 
 
-async def _run_domain_scan(domain: str, limit: int = 200) -> None:
+async def _run_domain_scan(
+    domain: str,
+    limit: int = 200,
+    discovery_timeout: float | None = None,
+) -> None:
     """Background task: discover → filter → scan → store results for a domain."""
-    from urllib.parse import urlparse
-
+    from aidar.cli.discover import DEFAULT_DISCOVERY_TIMEOUT, discover_urls
     from aidar.core.fetcher import fetch_url_async
     from aidar.core.scorer import compute_aggregate
     from aidar.db.queries import store_result, url_already_scanned
 
-    def _normalize(d: str) -> str:
-        if not d.startswith(("http://", "https://")):
-            d = "https://" + d
-        p = urlparse(d)
-        return f"{p.scheme}://{p.netloc}"
-
-    def _discover(base_url: str) -> list[str]:
-        try:
-            from trafilatura.sitemaps import sitemap_search
-            urls = list(sitemap_search(base_url) or [])
-            if urls:
-                return urls
-        except Exception:
-            pass
-        try:
-            from trafilatura.feeds import find_feed_urls
-            urls = find_feed_urls(base_url) or []
-            return [u for u in urls if not u.endswith((".xml", ".rss", ".atom"))]
-        except Exception:
-            return []
+    timeout = DEFAULT_DISCOVERY_TIMEOUT if discovery_timeout is None else discovery_timeout
 
     _scan_status[domain] = "running"
     try:
-        base_url = _normalize(domain)
-        urls = _discover(base_url)
+        skip = ("/tag/", "/page/", "/author/", "/category/")
+        discovery = discover_urls(
+            domain,
+            limit=limit,
+            timeout=timeout,
+            skip_patterns=skip,
+        )
+        urls = discovery.urls
         if not urls:
             _scan_status[domain] = "error:no_urls"
             return
-
-        # Filter common non-article URL patterns
-        skip = ("/tag/", "/page/", "/author/", "/category/")
-        urls = [u for u in urls if not any(p in u for p in skip)]
 
         conn = get_conn()
         urls = [u for u in urls if not url_already_scanned(conn, u)][:limit]

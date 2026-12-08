@@ -1,12 +1,13 @@
 from __future__ import annotations
 
 import asyncio
+from typing import Any
 from urllib.parse import urlparse
 
 import click
 import httpx
 
-from aidar.cli.discover import _from_rss, _from_sitemap, _normalize_domain
+from aidar.cli.discover import DEFAULT_DISCOVERY_TIMEOUT, discover_urls
 from aidar.cli.main import aidar
 from aidar.cli.scan import _scan_one
 from aidar.output.renderer import console
@@ -58,6 +59,13 @@ from aidar.output.renderer import console
     default=(),
     help="Skip URLs containing this substring (e.g. /tag/, /page/). Repeatable.",
 )
+@click.option(
+    "--discovery-timeout",
+    default=DEFAULT_DISCOVERY_TIMEOUT,
+    show_default=True,
+    type=float,
+    help="Max seconds for sitemap discovery before timing out",
+)
 @click.pass_context
 def track(
     ctx: click.Context,
@@ -69,6 +77,7 @@ def track(
     source: str,
     rescan_stale: bool,
     skip_patterns: tuple[str, ...],
+    discovery_timeout: float,
 ) -> None:
     """Discover and scan all pages for a domain, save results to DB.
 
@@ -93,6 +102,7 @@ def track(
         source=source,
         rescan_stale=rescan_stale,
         skip_patterns=skip_patterns,
+        discovery_timeout=discovery_timeout,
     )
 
 
@@ -109,40 +119,40 @@ def run_track_domain(
     source: str = "auto",
     rescan_stale: bool = True,
     skip_patterns: tuple[str, ...] = (),
-) -> dict[str, int]:
+    discovery_timeout: float = DEFAULT_DISCOVERY_TIMEOUT,
+) -> dict[str, Any]:
     """
     Shared track execution for CLI and background worker.
     Returns summary counters for observability.
     """
-    base_url = _normalize_domain(domain)
-    domain_name = urlparse(base_url).netloc
-
-    console.print(f"\n[bold]Tracking:[/bold] {domain_name}")
-    console.print("[dim]Discovering URLs...[/dim]")
-
     from aidar.db.database import get_connection
     from aidar.db.queries import store_result, url_already_scanned
 
+    discovery = discover_urls(
+        domain,
+        limit=limit,
+        source_type=source,
+        timeout=discovery_timeout,
+        skip_patterns=skip_patterns,
+    )
+    base_url = discovery.base_url
+    domain_name = urlparse(base_url).netloc
+    scope_label = f"{domain_name}{discovery.path_prefix}" if discovery.path_prefix else domain_name
+
+    console.print(f"\n[bold]Tracking:[/bold] {scope_label}")
+    console.print("[dim]Discovering URLs...[/dim]")
+
     conn = get_connection(db_path)
 
-    urls: list[str] = []
-    if source in ("auto", "sitemap"):
-        urls = _from_sitemap(base_url)
-    if not urls and source in ("auto", "rss"):
-        urls = _from_rss(base_url)
-
+    urls = discovery.urls
     discovered_count = len(urls)
+    if discovery.summary:
+        style = "yellow" if (discovery.sitemap_timed_out or discovery.source == "rss") else "dim"
+        console.print(f"[{style}]{discovery.summary}[/{style}]")
     if urls:
         console.print(f"[dim]Discovered {len(urls)} URLs.[/dim]")
     else:
-        console.print(f"[yellow]Could not discover any URLs for {domain_name} via {source}.[/yellow]")
-
-    if skip_patterns:
-        before = len(urls)
-        urls = [u for u in urls if not any(p in u for p in skip_patterns)]
-        filtered = before - len(urls)
-        if filtered:
-            console.print(f"[dim]Filtered {filtered} URLs matching skip patterns.[/dim]")
+        console.print(f"[yellow]Could not discover any URLs for {scope_label} via {source}.[/yellow]")
 
     if rescan_stale:
         from aidar.db.queries import get_stale_urls
@@ -175,7 +185,14 @@ def run_track_domain(
             console.print("[green]All URLs already up to date.[/green]")
             status = "all_existing"
         _print_domain_summary(conn, domain_name)
-        return {"status": status, "discovered": discovered_count, "queued": 0, "saved": 0}
+        return {
+            "status": status,
+            "discovered": discovered_count,
+            "queued": 0,
+            "saved": 0,
+            "discovery_summary": discovery.summary,
+            "sitemap_timed_out": discovery.sitemap_timed_out,
+        }
 
     urls = urls[:limit]
     console.print(f"[bold]Scanning {len(urls)} URLs (concurrency={concurrency})...[/bold]\n")
@@ -206,7 +223,14 @@ def run_track_domain(
 
     console.print(f"\n[green]Saved {len(results)} results to {db_path}[/green]")
     _print_domain_summary(conn, domain_name)
-    return {"status": "scanned", "discovered": discovered_count, "queued": len(urls), "saved": len(results)}
+    return {
+        "status": "scanned",
+        "discovered": discovered_count,
+        "queued": len(urls),
+        "saved": len(results),
+        "discovery_summary": discovery.summary,
+        "sitemap_timed_out": discovery.sitemap_timed_out,
+    }
 
 
 def _print_domain_summary(conn, domain: str) -> None:
