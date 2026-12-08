@@ -37,6 +37,11 @@ sources:
       - listicle_trenchcoat
       - rhetorical_qa
       - signposted_conclusion
+      - em_dash_continuations
+      - adverb_signposts
+      - confessional_openers
+      - formulaic_clause_openers
+      - historical_tech_triad
 
   - id: writing-whip
     name: writing-whip skill (Ossama Chaib, tropes.fyi)

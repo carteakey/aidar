@@ -130,3 +130,13 @@ def test_plain_parallelism_only_matches_plain_contrast() -> None:
     text = "That is not merely a tool, but a platform for building."
     assert plain.detect(text, 10).raw_value > 0
     assert strong.detect(text, 10).raw_value == 0.0
+
+
+def test_ai_writing_tropes_uses_word_boundary_and_drops_bare_em_dash() -> None:
+    tropes = _regex_detector("ai_writing_tropes")
+    # Real whole-word phrases still match
+    assert tropes.detect("Studies show teams spend time fixing small bugs.", 8).raw_value > 0
+    # Intra-word substrings no longer produce phantom hits
+    assert tropes.detect("Studies shower teams prefixing small bugs at a crossroadsville.", 9).raw_value == 0.0
+    # Bare em-dashes are not double-counted (em_dash_overuse owns them)
+    assert tropes.detect("First — second — third — fourth.", 7).raw_value == 0.0

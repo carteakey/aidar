@@ -1,0 +1,25 @@
+id: adverb_signposts
+version: 1
+name: Sentence-Initial Adverb Signposts
+description: >
+  Sentence-initial significance adverbs followed by a comma ("Notably,",
+  "Importantly,", "Interestingly,", "Crucially,", "Significantly,") used as
+  artificial importance markers. Anchoring to sentence start avoids matching
+  ordinary mid-sentence adverbs ("And most importantly,"). Supersedes the
+  comma-terminated adverb terms formerly in ai_writing_tropes.yaml (moved, not
+  duplicated).
+category: tropes
+weight: 0.35
+detection_type: regex
+severity: low
+references:
+  - https://tropes.fyi/directory
+params:
+  patterns:
+    # Sentence-initial "Notably," / "Importantly," / "Interestingly," / "Crucially," / "Significantly,"
+    # (?m) because the regex detector compiles without re.MULTILINE.
+    - '(?m)(?:^\s*|(?<=[.!?])\s+)(?:notably|importantly|interestingly|crucially|significantly),'
+
+  per_n_words: 1000
+  threshold_low: 0.3
+  threshold_high: 1.5
