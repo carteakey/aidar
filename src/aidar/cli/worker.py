@@ -6,9 +6,9 @@ from pathlib import Path
 
 import click
 
-from aidar.cli.discover import DEFAULT_DISCOVERY_TIMEOUT
 from aidar.cli.main import aidar
 from aidar.cli.track import run_track_domain
+from aidar.core.discovery import DEFAULT_DISCOVERY_TIMEOUT
 from aidar.core.hn import get_hn_trending_domains
 from aidar.output.renderer import console
 

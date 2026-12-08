@@ -7,9 +7,9 @@ from urllib.parse import urlparse
 import click
 import httpx
 
-from aidar.cli.discover import DEFAULT_DISCOVERY_TIMEOUT, discover_urls
 from aidar.cli.main import aidar
 from aidar.cli.scan import _scan_one
+from aidar.core.discovery import DEFAULT_DISCOVERY_TIMEOUT, _parse_target, discover_urls
 from aidar.output.renderer import console
 
 
@@ -128,29 +128,33 @@ def run_track_domain(
     from aidar.db.database import get_connection
     from aidar.db.queries import store_result, url_already_scanned
 
-    discovery = discover_urls(
-        domain,
-        limit=limit,
-        source_type=source,
-        timeout=discovery_timeout,
-        skip_patterns=skip_patterns,
-    )
-    base_url = discovery.base_url
+    base_url, path_prefix = _parse_target(domain)
     domain_name = urlparse(base_url).netloc
-    scope_label = f"{domain_name}{discovery.path_prefix}" if discovery.path_prefix else domain_name
+    scope_label = f"{domain_name}{path_prefix}" if path_prefix else domain_name
 
     console.print(f"\n[bold]Tracking:[/bold] {scope_label}")
     console.print("[dim]Discovering URLs...[/dim]")
 
     conn = get_connection(db_path)
 
+    discovery = discover_urls(
+        domain,
+        limit=limit,
+        source_type=source,
+        timeout=discovery_timeout,
+        skip_patterns=skip_patterns,
+        exclude=(lambda u: url_already_scanned(conn, u)) if skip_existing else None,
+    )
+
     urls = discovery.urls
-    discovered_count = len(urls)
+    discovered_count = len(urls) + discovery.excluded_count
     if discovery.summary:
         style = "yellow" if (discovery.sitemap_timed_out or discovery.source == "rss") else "dim"
         console.print(f"[{style}]{discovery.summary}[/{style}]")
-    if urls:
-        console.print(f"[dim]Discovered {len(urls)} URLs.[/dim]")
+    if discovered_count > 0:
+        console.print(f"[dim]Discovered {discovered_count} URLs.[/dim]")
+        if skip_existing and discovery.excluded_count:
+            console.print(f"[dim]Skipping {discovery.excluded_count} already-scanned URLs.[/dim]")
     else:
         console.print(f"[yellow]Could not discover any URLs for {scope_label} via {source}.[/yellow]")
 

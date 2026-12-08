@@ -72,7 +72,7 @@ async def _run_domain_scan(
     discovery_timeout: float | None = None,
 ) -> None:
     """Background task: discover → filter → scan → store results for a domain."""
-    from aidar.cli.discover import DEFAULT_DISCOVERY_TIMEOUT, discover_urls
+    from aidar.core.discovery import DEFAULT_DISCOVERY_TIMEOUT, discover_urls
     from aidar.core.fetcher import fetch_url_async
     from aidar.core.scorer import compute_aggregate
     from aidar.db.queries import store_result, url_already_scanned
@@ -81,23 +81,21 @@ async def _run_domain_scan(
 
     _scan_status[domain] = "running"
     try:
+        conn = get_conn()
         skip = ("/tag/", "/page/", "/author/", "/category/")
         discovery = discover_urls(
             domain,
             limit=limit,
             timeout=timeout,
             skip_patterns=skip,
+            exclude=lambda u: url_already_scanned(conn, u),
         )
         urls = discovery.urls
         if not urls:
-            _scan_status[domain] = "error:no_urls"
+            _scan_status[domain] = "done" if discovery.excluded_count > 0 else "error:no_urls"
             return
 
-        conn = get_conn()
-        urls = [u for u in urls if not url_already_scanned(conn, u)][:limit]
-        if not urls:
-            _scan_status[domain] = "done"
-            return
+        urls = urls[:limit]
 
         analyzer, config = _get_analyzer()
         semaphore = asyncio.Semaphore(5)

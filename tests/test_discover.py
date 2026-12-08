@@ -1,20 +1,26 @@
 from __future__ import annotations
 
+import asyncio
 import gzip
+import importlib
+import sys
 import time
+from datetime import UTC, datetime
 from pathlib import Path
-from unittest.mock import patch
 
 import httpx
 import pytest
 from click.testing import CliRunner
 
-from aidar.cli.discover import (
+from aidar.cli.main import aidar
+from aidar.core.discovery import (
     DEFAULT_DISCOVERY_TIMEOUT,
     _parse_target,
     discover_urls,
 )
-from aidar.cli.main import aidar
+from aidar.db.database import get_connection
+from aidar.db.queries import store_result
+from aidar.models.result import AggregateResult, ScoreVector
 
 
 def _build_urlset(urls: list[str]) -> str:
@@ -37,6 +43,19 @@ def _build_sitemapindex(sitemap_urls: list[str]) -> str:
     )
 
 
+def _make_dummy_result(url: str) -> AggregateResult:
+    return AggregateResult(
+        url=url,
+        file_path=None,
+        word_count=200,
+        score_vector=ScoreVector(),
+        aggregate_score=10,
+        label="LIKELY HUMAN",
+        scanned_at=datetime.now(UTC),
+        title="Post",
+    )
+
+
 def test_parse_target_preserves_subpath() -> None:
     assert _parse_target("example.com") == ("https://example.com", "")
     assert _parse_target("https://example.com/") == ("https://example.com", "")
@@ -46,6 +65,12 @@ def test_parse_target_preserves_subpath() -> None:
         "http://localhost:8000",
         "/news/ai",
     )
+
+
+def test_cli_discover_imports_without_cycle() -> None:
+    mod = importlib.import_module("aidar.cli.discover")
+    assert hasattr(mod, "discover")
+    assert mod.DEFAULT_DISCOVERY_TIMEOUT == DEFAULT_DISCOVERY_TIMEOUT
 
 
 def test_nested_large_sitemap_index_stops_early() -> None:
@@ -93,6 +118,74 @@ def test_nested_large_sitemap_index_stops_early() -> None:
     assert leaf_fetches == ["https://example.com/leaf-0-0.xml"]
     sub_fetches = [u for u in requested if "/sub-index-" in u]
     assert sub_fetches == ["https://example.com/sub-index-0.xml"]
+
+
+def test_incremental_exclude_skips_scanned_urls_before_limit(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """When 40 of 80 URLs are already scanned, limit=40 collects the next 40 new URLs."""
+    all_urls = [f"https://example.com/blog/post-{i}" for i in range(80)]
+    sitemap_xml = _build_urlset(all_urls)
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://example.com/sitemap.xml":
+            return httpx.Response(200, text=sitemap_xml)
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    scanned_set = set(all_urls[:40])
+
+    with httpx.Client(transport=transport, follow_redirects=True) as client:
+        res = discover_urls(
+            "example.com/blog",
+            limit=40,
+            exclude=lambda u: u in scanned_set,
+            client=client,
+        )
+
+    assert res.urls == all_urls[40:80]
+    assert res.excluded_count == 40
+
+    # End-to-end via aidar track with SQLite DB
+    db_file = tmp_path / "incremental.db"
+    conn = get_connection(str(db_file))
+    for u in all_urls[:40]:
+        store_result(conn, _make_dummy_result(u))
+    conn.close()
+
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kwargs: real_client(transport=transport, follow_redirects=True),
+    )
+
+    scanned_batch: list[str] = []
+
+    async def fake_scan_one(url, analyzer, config, client, semaphore, delay, progress, task):
+        scanned_batch.append(url)
+        progress.advance(task)
+        return _make_dummy_result(url)
+
+    monkeypatch.setattr("aidar.cli.track._scan_one", fake_scan_one)
+
+    runner = CliRunner()
+    res1 = runner.invoke(
+        aidar,
+        ["track", "example.com/blog", "--limit", "40", "--db", str(db_file)],
+    )
+    assert res1.exit_code == 0, res1.output
+    assert scanned_batch == all_urls[40:80]
+
+    # Subsequent run when all 80 are in DB should report up to date, not no_discovery
+    scanned_batch.clear()
+    res2 = runner.invoke(
+        aidar,
+        ["track", "example.com/blog", "--limit", "40", "--db", str(db_file)],
+    )
+    assert res2.exit_code == 0, res2.output
+    assert scanned_batch == []
+    assert "All URLs already up to date." in res2.output
 
 
 def test_path_scope_filters_sitemap_and_rss() -> None:
@@ -403,34 +496,56 @@ def test_cli_discover_with_limit_and_timeout(monkeypatch: pytest.MonkeyPatch) ->
     ]
 
 
-def test_web_run_domain_scan_uses_shared_discovery(tmp_path: Path) -> None:
+def test_web_run_domain_scan_uses_shared_discovery(
+    tmp_path: Path, monkeypatch: pytest.MonkeyPatch
+) -> None:
+    """web.main._run_domain_scan imports core discovery without CLI cycles and skips scanned URLs."""
     pytest.importorskip("fastapi")
-    import asyncio
 
-    from aidar.cli.discover import DiscoveryResult
-    from web import main as web_main
+    repo_root = str(Path(__file__).resolve().parent.parent)
+    if repo_root not in sys.path:
+        sys.path.insert(0, repo_root)
 
-    with (
-        patch.object(
-            web_main,
-            "get_conn",
-            return_value=patch("aidar.db.database.get_connection").start(),
-        ),
-        patch("aidar.cli.discover.discover_urls") as mock_discover,
-        patch("aidar.db.queries.url_already_scanned", return_value=False),
-    ):
-        mock_discover.return_value = DiscoveryResult(
-            target="example.com/blog",
-            base_url="https://example.com",
-            path_prefix="/blog",
-            urls=[],
-            source=None,
-        )
-        asyncio.run(web_main._run_domain_scan("example.com/blog", limit=40))
-        mock_discover.assert_called_once_with(
-            "example.com/blog",
-            limit=40,
-            timeout=DEFAULT_DISCOVERY_TIMEOUT,
-            skip_patterns=("/tag/", "/page/", "/author/", "/category/"),
-        )
-        assert web_main._scan_status["example.com/blog"] == "error:no_urls"
+    web_main = importlib.import_module("web.main")
+
+    db_file = tmp_path / "web_test.db"
+    conn = get_connection(str(db_file))
+    store_result(conn, _make_dummy_result("https://example.invalid/blog/already"))
+    conn.close()
+
+    sitemap_xml = _build_urlset(
+        [
+            "https://example.invalid/pricing",
+            "https://example.invalid/blog/tag/skip-me",
+            "https://example.invalid/blog/already",
+            "https://example.invalid/blog/fresh-post",
+        ]
+    )
+
+    def handler(request: httpx.Request) -> httpx.Response:
+        if str(request.url) == "https://example.invalid/sitemap.xml":
+            return httpx.Response(200, text=sitemap_xml)
+        return httpx.Response(404)
+
+    transport = httpx.MockTransport(handler)
+    real_client = httpx.Client
+    monkeypatch.setattr(
+        httpx,
+        "Client",
+        lambda **kwargs: real_client(transport=transport, follow_redirects=True),
+    )
+    monkeypatch.setattr(web_main, "DB_PATH", str(db_file))
+    monkeypatch.setattr(web_main, "_get_analyzer", lambda: (object(), object()))
+
+    fetched_urls: list[str] = []
+
+    async def fake_fetch_url_async(url, client):
+        fetched_urls.append(url)
+        raise RuntimeError("stop after recording discovered scan target")
+
+    monkeypatch.setattr("aidar.core.fetcher.fetch_url_async", fake_fetch_url_async)
+
+    asyncio.run(web_main._run_domain_scan("example.invalid/blog", limit=1))
+
+    assert fetched_urls == ["https://example.invalid/blog/fresh-post"]
+    assert web_main._scan_status["example.invalid/blog"] == "done"
