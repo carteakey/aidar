@@ -30,7 +30,13 @@ def render_result(result: AggregateResult, show_patterns: bool = False) -> None:
 
     console.print()
     console.print(f"[bold]Source:[/bold] {source}")
-    console.print(f"[bold]Words:[/bold]  {result.word_count:,}")
+    if result.excluded_quote_words > 0:
+        console.print(
+            f"[bold]Words:[/bold]  {result.word_count:,} "
+            f"[dim]({result.excluded_quote_words:,} quoted excluded)[/dim]"
+        )
+    else:
+        console.print(f"[bold]Words:[/bold]  {result.word_count:,}")
     console.print()
 
     # Category scores table

@@ -51,13 +51,14 @@ def compare(
                 fetch = read_file(Path(target))
                 url, file_path = None, target
 
-            score_vector = analyzer.run(fetch.text, fetch.word_count)
+            score_vector = analyzer.run(fetch.text, fetch.word_count, raw_html=fetch.raw_html)
             result = compute_aggregate(
                 score_vector, config,
                 url=url, file_path=file_path,
                 word_count=fetch.word_count,
                 published_date=fetch.published_date,
                 title=fetch.title,
+                excluded_quote_words=fetch.excluded_quote_words,
             )
             results.append(result)
         except FetchError as e:

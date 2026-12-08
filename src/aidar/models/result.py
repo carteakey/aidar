@@ -51,6 +51,7 @@ class AggregateResult:
     scanned_at: datetime = field(default_factory=datetime.utcnow)
     published_date: str | None = None   # ISO date from article metadata e.g. "2024-03-15"
     title: str | None = None
+    excluded_quote_words: int = 0
     model_match: dict[str, float] | None = None
 
     def as_dict(self) -> dict:
@@ -58,6 +59,7 @@ class AggregateResult:
             "url": self.url,
             "file_path": self.file_path,
             "word_count": self.word_count,
+            "excluded_quote_words": self.excluded_quote_words,
             "aggregate_score": self.aggregate_score,
             "label": self.label,
             "scanned_at": self.scanned_at.isoformat(),

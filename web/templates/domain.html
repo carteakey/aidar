@@ -80,6 +80,10 @@
     <div class="metric-value c-green">{{ stats.label_counts.get('LIKELY HUMAN', 0) }}</div>
     <div class="metric-label">low index</div>
   </div>
+  <div class="metric-cell">
+    <div class="metric-value c-dim">{{ stats.excluded_quote_words or 0 }}</div>
+    <div class="metric-label">quoted excluded</div>
+  </div>
 </div>
 
 {% if trend and trend | length > 1 %}
@@ -197,6 +201,7 @@
       <th>url</th>
       <th>index</th>
       <th>words</th>
+      <th title="Words inside &lt;blockquote&gt; and &lt;q&gt; excluded from scoring">quoted</th>
       <th>scanned</th>
     </tr>
   </thead>
@@ -221,6 +226,7 @@
         </div>
       </td>
       <td class="c-dim">{{ scan.word_count }}</td>
+      <td class="c-dim">{{ scan.excluded_quote_words if scan.excluded_quote_words is not none else '—' }}</td>
       <td class="c-dim" style="font-size:0.75rem">{{ scan.scanned_at[:10] if scan.scanned_at else '—' }}</td>
     </tr>
     {% endfor %}

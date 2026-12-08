@@ -24,8 +24,8 @@ def store_result(conn: sqlite3.Connection, result: AggregateResult) -> int:
         """
         INSERT INTO scans
             (url, domain, file_path, word_count, score, label, score_json,
-             scanned_at, published_date, title)
-        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+             scanned_at, published_date, title, excluded_quote_words)
+        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
         ON CONFLICT(url) DO UPDATE SET
             word_count=excluded.word_count,
             score=excluded.score,
@@ -33,7 +33,8 @@ def store_result(conn: sqlite3.Connection, result: AggregateResult) -> int:
             score_json=excluded.score_json,
             scanned_at=excluded.scanned_at,
             published_date=COALESCE(excluded.published_date, scans.published_date),
-            title=COALESCE(excluded.title, scans.title)
+            title=COALESCE(excluded.title, scans.title),
+            excluded_quote_words=excluded.excluded_quote_words
         """,
         (
             result.url,
@@ -46,6 +47,7 @@ def store_result(conn: sqlite3.Connection, result: AggregateResult) -> int:
             result.scanned_at.isoformat(),
             result.published_date,
             result.title,
+            result.excluded_quote_words,
         ),
     )
     # Always fetch the real ID — lastrowid is unreliable for ON CONFLICT DO UPDATE
@@ -100,7 +102,12 @@ def get_leaderboard(
 def get_domain_stats(conn: sqlite3.Connection, domain: str) -> dict:
     """Return aggregate stats for all scans of a domain."""
     rows = conn.execute(
-        "SELECT score, label, scanned_at FROM scans WHERE domain = ? ORDER BY scanned_at DESC",
+        """
+        SELECT score, label, scanned_at, excluded_quote_words
+        FROM scans
+        WHERE domain = ?
+        ORDER BY scanned_at DESC
+        """,
         (domain,),
     ).fetchall()
     if not rows:
@@ -112,6 +119,7 @@ def get_domain_stats(conn: sqlite3.Connection, domain: str) -> dict:
         "avg_score": round(sum(scores) / len(scores), 1),
         "max_score": max(scores),
         "min_score": min(scores),
+        "excluded_quote_words": sum(r["excluded_quote_words"] or 0 for r in rows),
         "latest": rows[0]["scanned_at"],
         "label_counts": {
             "LIKELY AI": sum(1 for r in rows if r["label"] == "LIKELY AI"),
@@ -245,7 +253,7 @@ def get_domain_scans(
     }.get(sort, "scanned_at DESC")
     rows = conn.execute(
         f"""
-        SELECT url, word_count, score, label, score_json, scanned_at
+        SELECT url, word_count, excluded_quote_words, score, label, score_json, scanned_at
         FROM scans
         WHERE domain = ?
         ORDER BY {order}

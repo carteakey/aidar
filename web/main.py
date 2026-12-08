@@ -120,13 +120,14 @@ async def _run_domain_scan(domain: str, limit: int = 200) -> None:
             async with semaphore:
                 try:
                     fetch = await fetch_url_async(url, client)
-                    sv = analyzer.run(fetch.text, fetch.word_count)
+                    sv = analyzer.run(fetch.text, fetch.word_count, raw_html=fetch.raw_html)
                     return compute_aggregate(
                         sv, config,
                         url=url,
                         word_count=fetch.word_count,
                         published_date=fetch.published_date,
                         title=fetch.title,
+                        excluded_quote_words=fetch.excluded_quote_words,
                     )
                 except Exception:
                     return None
@@ -162,8 +163,9 @@ async def index(request: Request, q: str = ""):
         ).fetchall()
         row["percentile"] = round(len(below) / max(len(leaderboard), 1) * 100)
     return templates.TemplateResponse(
+        request,
         "index.html",
-        {"request": request, "leaderboard": leaderboard, "stats": stats, "q": q},
+        {"leaderboard": leaderboard, "stats": stats, "q": q},
     )
 
 
@@ -176,8 +178,9 @@ async def submit_site(request: Request, background_tasks: BackgroundTasks):
     if not domain:
         conn = get_conn()
         return templates.TemplateResponse(
+            request,
             "index.html",
-            {"request": request, "leaderboard": get_domain_leaderboard(conn, limit=100),
+            {"leaderboard": get_domain_leaderboard(conn, limit=100),
              "stats": get_global_stats(conn), "submit_error": "Enter a domain."},
         )
 
@@ -216,8 +219,9 @@ async def domain_page(request: Request, domain: str, sort: str = "recent"):
     if stats.get("scans", 0) == 0:
         status_code = 200 if scan_status in ("queued", "running") else 404
         return templates.TemplateResponse(
+            request,
             "domain_missing.html",
-            {"request": request, "domain": domain, "scan_status": scan_status},
+            {"domain": domain, "scan_status": scan_status},
             status_code=status_code,
         )
     sort = sort if sort in ("recent", "highest", "lowest") else "recent"
@@ -233,9 +237,9 @@ async def domain_page(request: Request, domain: str, sort: str = "recent"):
             scan["categories"] = {}
 
     return templates.TemplateResponse(
+        request,
         "domain.html",
         {
-            "request": request,
             "domain": domain,
             "stats": stats,
             "scans": scans,
@@ -286,14 +290,15 @@ async def patterns_page(request: Request):
         }
 
     return templates.TemplateResponse(
+        request,
         "patterns.html",
-        {"request": request, "patterns": pattern_stats, "stats": global_stats, "catalog": catalog},
+        {"patterns": pattern_stats, "stats": global_stats, "catalog": catalog},
     )
 
 
 @app.get("/about", response_class=HTMLResponse)
 async def about(request: Request):
-    return templates.TemplateResponse("about.html", {"request": request})
+    return templates.TemplateResponse(request, "about.html")
 
 
 @app.get("/api/leaderboard")
