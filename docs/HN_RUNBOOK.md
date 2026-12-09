@@ -72,7 +72,7 @@ HN_DOMAINS=40 HN_STORY_LIMIT=300 DOMAIN_PAGE_LIMIT=250 bash scripts/hn-daily-syn
 Daily at 2:15 AM local time (cron):
 
 ```cron
-15 2 * * * cd /Users/kchauhan/repos/aidar && /bin/bash scripts/hn-daily-sync.sh >> /tmp/aidar-hn.log 2>&1
+15 2 * * * cd $HOME/repos/aidar && /bin/bash scripts/hn-daily-sync.sh >> /tmp/aidar-hn.log 2>&1
 ```
 
 ## Domain Management

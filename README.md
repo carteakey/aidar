@@ -2,9 +2,21 @@
 
 Track stylistic patterns across the web to surface AI-era writing trends.
 
+**Live site: <https://aidar.lol>.** Paste a domain and see its style-signal score, or run the CLI locally. Scores are style signals, not proof of authorship, and are uncalibrated; see [methodology](https://aidar.lol/about#methodology).
+
 aidar measures known stylistic signals — em dash frequency, hedging phrases, bullet density, AI vocabulary idioms, emoji usage — and aggregates them into a per-site index. The goal isn't to classify individual pages as "AI or not", it's to build a comparable, queryable dataset of how writing style is shifting across the web at scale.
 
 Inspired by: [New accounts on Hacker News ten times more likely to use em-dashes](https://www.marginalia.nu/weird-ai-crap/hn/)
+
+## Crawl policy and opt-out
+
+aidar fetches pages with the User-Agent `aidar/<version> (+https://aidar.lol/about)`, checks each
+host's `robots.txt` before every page (cached per host), and spaces requests to one host at least
+`AIDAR_HOST_DELAY` seconds apart (default `1.0`; also `aidar --host-delay`). Site owners can block it
+with `User-agent: aidar` / `Disallow: /`, or ask to be removed with the
+[opt-out issue template](https://github.com/carteakey/aidar/issues/new?template=opt-out.yml).
+Opted-out and otherwise excluded domains live in [`domain_exclude.txt`](domain_exclude.txt) and are
+hidden from the leaderboard, domain pages, API, feed and badges.
 
 ## Sources & credits
 

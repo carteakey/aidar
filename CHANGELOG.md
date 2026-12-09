@@ -15,6 +15,16 @@ Pattern version bumps are noted separately from tool version bumps.
 - Fixed stale-scan detection for patterns absent from an older scan.
 - Fixed submitted-domain normalization and preserved raw HTML in web-triggered scans.
 - Aligned package metadata and runtime version reporting with v0.4.0.
+- Bumped package version to 0.5.0 (not tagged).
+- Installed wheels now bundle `patterns/` as package data (`aidar/patterns_data`), found via
+  `importlib.resources`; CI builds the wheel and runs `aidar analyze --text` from a clean venv.
+- Crawl politeness: page fetches check `robots.txt` (cached per host, reason `robots_disallowed`),
+  one honest User-Agent (`aidar/<version> (+https://aidar.lol/about)`) is used everywhere, and
+  requests are rate-limited per host (`AIDAR_HOST_DELAY` / `--host-delay`, default 1s).
+- Site: style-signal caveat on home, leaderboard and domain pages; methodology, crawl policy and
+  opt-out sections on `/about` (`/methodology` redirects); `.github/ISSUE_TEMPLATE/opt-out.yml`.
+  Domains in `domain_exclude.txt` are hidden from leaderboard, domain pages, API, feed and badges.
+- Removed a stray `test.txt` and a session dump (`docs/compact.md`); dropped a personal path from the runbook.
 
 ## Tool Changes
 
