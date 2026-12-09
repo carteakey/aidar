@@ -372,3 +372,70 @@ def test_web_scan_rescans_stale_urls(tmp_path, monkeypatch):
     ).fetchone()
     conn.close()
     assert row["excluded_quote_words"] == 12
+
+
+def _seed(db_path, domain: str) -> None:
+    from aidar.db.queries import store_result
+    from aidar.models.result import AggregateResult, ScoreVector
+
+    conn = get_connection(str(db_path))
+    store_result(
+        conn,
+        AggregateResult(
+            url=f"https://{domain}/post",
+            file_path=None,
+            word_count=500,
+            score_vector=ScoreVector(),
+            aggregate_score=40,
+            label="LIKELY AI",
+        ),
+    )
+    conn.close()
+
+
+def test_excluded_domains_hidden_and_caveat_shown(monkeypatch, tmp_path) -> None:
+    db = tmp_path / "t.db"
+    for dom in ("keep.example", "gone.example", "blog.gone.example"):
+        _seed(db, dom)
+    exclude = tmp_path / "domain_exclude.txt"
+    exclude.write_text("# opt-outs\ngone.example  # asked nicely\n")
+    monkeypatch.setattr(web_main, "DB_PATH", str(db))
+    monkeypatch.setenv("AIDAR_EXCLUDE_FILE", str(exclude))
+    web_main._exclude_cache = None
+    client = TestClient(web_main.app)
+
+    home = client.get("/")
+    assert "keep.example" in home.text
+    assert "gone.example" not in home.text
+    assert "Style signals, not proof of authorship" in home.text
+
+    api = client.get("/api/leaderboard").json()
+    assert [i["domain"] for i in api["items"]] == ["keep.example"]
+    assert api["total"] == 1
+
+    assert client.get("/domain/gone.example").status_code == 404
+    assert client.get("/domain/blog.gone.example").status_code == 404
+    assert client.get("/api/domain/gone.example").status_code == 404
+    assert client.get("/domain/keep.example").status_code == 200
+    assert "gone.example" not in client.get("/feed.xml").text
+    web_main._exclude_cache = None
+
+
+def test_about_documents_methodology_and_opt_out() -> None:
+    client = TestClient(web_main.app)
+    body = client.get("/about").text
+    assert 'id="methodology"' in body
+    assert "robots.txt" in body
+    assert "template=opt-out.yml" in body
+    assert "issues/4" in body
+    assert client.get("/methodology", follow_redirects=False).status_code == 301
+
+
+def test_exclusion_parsing_and_parent_match() -> None:
+    from aidar.core.exclusions import is_excluded, parse_exclude_lines
+
+    ex = parse_exclude_lines(["# c", "", "WWW.Foo.com  # why", "https://bar.org/x"])
+    assert ex == {"foo.com", "bar.org"}
+    assert is_excluded("blog.foo.com", ex)
+    assert is_excluded("www.bar.org", ex)
+    assert not is_excluded("notfoo.com", ex)

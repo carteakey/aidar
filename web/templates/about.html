@@ -32,6 +32,62 @@
   from 0&ndash;100. Higher = more signal. Lower = less signal. Draw your own conclusions.
 </p>
 
+<h2 id="methodology">Methodology</h2>
+<p class="caveat-box">
+  <strong>Style signals, not proof of authorship.</strong> Scores are uncalibrated.
+  A high score does not mean a page was written by an AI, and a low one does not mean a human wrote it.
+</p>
+
+<h3>What is measured</h3>
+<p>
+  Each page is reduced to readable text and run through a set of
+  <a href="/patterns">pattern detectors</a>: phrase and trope frequencies, punctuation
+  (em dashes, ellipses), document structure (bullets, headers, paragraph and sentence uniformity),
+  vocabulary register, and emoji density. Each pattern yields a 0&ndash;1 score; scores are
+  combined per category and then into a 0&ndash;100 index. A site&rsquo;s number is the average over
+  the pages aidar read (up to 200 per site, from its sitemap or feed).
+</p>
+
+<h3>Hand-tuned thresholds</h3>
+<p>
+  Pattern thresholds, category weights, and the LIKELY HUMAN / UNCERTAIN / LIKELY AI bands
+  (0&ndash;15, 16&ndash;29, 30+) were set by hand against a small sample, mostly from a single author.
+  They have not been fit or validated on a multi-author labelled corpus, so the numbers are
+  not probabilities and the bands are not error-rate guarantees. Calibration is tracked in
+  <a href="https://github.com/carteakey/aidar/issues/2" target="_blank" rel="noopener">issue #2</a> and
+  <a href="https://github.com/carteakey/aidar/issues/4" target="_blank" rel="noopener">issue #4</a>.
+</p>
+
+<h3>Known false positives</h3>
+<ul>
+  <li>Human writers who use em dashes, lists, headers, or formal hedging score higher.</li>
+  <li>Technical documentation, listicles, press releases and SEO-style posts score high regardless of who wrote them.</li>
+  <li>Edited or prompted AI text, and short or plain-prose posts, can score low.</li>
+  <li>Quoted material is excluded, but boilerplate and templated page chrome can still leak into extraction.</li>
+  <li>Non-English pages are skipped; non-native English and different dialects are not calibrated for.</li>
+</ul>
+
+<h3 id="crawl-policy">Crawl policy</h3>
+<p>
+  aidar identifies itself honestly with the User-Agent
+  <code>aidar/&lt;version&gt; (+https://aidar.lol/about)</code>. Before fetching any page it reads the
+  host&rsquo;s <code>robots.txt</code> (cached per host) and skips pages that disallow it, whether
+  under <code>User-agent: aidar</code> or <code>*</code>. Requests to a single host are spaced out
+  (at least one second apart by default). Only public pages are read; nothing behind a login is fetched.
+  Page text is analysed and discarded; aidar stores scores and pattern evidence, not copies of articles.
+</p>
+
+<h3 id="opt-out">Opting out</h3>
+<p>
+  To have a domain removed and never scanned again,
+  <a href="https://github.com/carteakey/aidar/issues/new?template=opt-out.yml" target="_blank" rel="noopener">open an opt-out issue</a>.
+  Opted-out domains are listed in
+  <a href="https://github.com/carteakey/aidar/blob/main/domain_exclude.txt" target="_blank" rel="noopener"><code>domain_exclude.txt</code></a>
+  and disappear from the leaderboard, domain pages, API, feed and badges. You can also block the crawler yourself:
+</p>
+<pre><code>User-agent: aidar
+Disallow: /</code></pre>
+
 <h2>Calibration warning</h2>
 <p>
   The index needs calibration. Patterns were tuned against a limited sample.

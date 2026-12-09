@@ -13,8 +13,10 @@ from urllib.parse import urljoin, urlparse
 import httpx
 from lxml import etree
 
+from aidar.core.politeness import HEADERS
+
 DEFAULT_DISCOVERY_TIMEOUT = 90
-_DEFAULT_HEADERS = {"User-Agent": "Mozilla/5.0 (compatible; aidar/0.1)"}
+_DEFAULT_HEADERS = HEADERS
 _MAX_SITEMAPS = 500
 _SITEMAP_CHECK_INTERVAL = 256
 _COMMON_FEED_PATHS = [

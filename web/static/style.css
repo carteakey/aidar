@@ -601,3 +601,13 @@ ol.note li + li { margin-top: 0.35rem; }
   .site-nav, .actions, .admin, .lookup { display: none; }
   body { background: #fff; }
 }
+
+/* Standing caveat: these are style signals, not verdicts. */
+.caveat {
+  color: var(--ink-3);
+  margin: 0.5rem 0 1rem;
+}
+.caveat-box {
+  border-left: 3px solid var(--redpen);
+  padding-left: 0.75rem;
+}

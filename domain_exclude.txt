@@ -1,3 +1,14 @@
+# Domains excluded from scanning, the leaderboard, domain pages, API, feed and badges.
+#
+# Two kinds of entry live here:
+#   1. Opt-outs: a site owner asked (via the GitHub "Opt out of aidar" issue template).
+#   2. Operational: paywalled, no discoverable articles, or otherwise not useful.
+# Both are honoured identically. Subdomains of a listed domain are excluded too.
+#
+# Format: one bare domain per line (no scheme, no path); "#" starts a comment.
+# Web: set AIDAR_EXCLUDE_FILE to use another path (default: this file in the repo root).
+# After adding a domain run `bash scripts/db-cleanup-excluded.sh` to purge stored scans.
+#
 # Domains excluded from HN-discovered scanning.
 # These are added here because they consistently fail discovery, are paywalled,
 # or produce results that aren't useful for AI writing drift analysis.

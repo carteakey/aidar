@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+from importlib import resources
 from pathlib import Path
 
 import yaml
@@ -10,6 +11,22 @@ from aidar.models.pattern import PatternDef
 
 class PatternLoadError(Exception):
     pass
+
+
+def default_patterns_dir() -> Path | None:
+    """Locate the bundled patterns directory.
+
+    Installed wheels ship patterns as package data (``aidar/patterns_data``);
+    a repo checkout keeps them in the top-level ``patterns/`` folder.
+    """
+    packaged = resources.files("aidar").joinpath("patterns_data")
+    with resources.as_file(packaged) as path:
+        if path.is_dir():
+            return Path(path)
+    checkout = Path(__file__).resolve().parents[3] / "patterns"
+    if checkout.is_dir():
+        return checkout
+    return None
 
 
 def load_patterns(patterns_dir: Path) -> list[PatternDef]:

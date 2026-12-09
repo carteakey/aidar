@@ -2,11 +2,23 @@ from __future__ import annotations
 
 import json
 import sqlite3
-from collections.abc import Mapping
+from collections.abc import Collection, Mapping
 from datetime import date
 from urllib.parse import urlparse
 
 from aidar.models.result import AggregateResult
+
+
+def _exclude_clause(exclude: Collection[str]) -> tuple[str, list[object]]:
+    """SQL fragment hiding excluded domains (exact, www., and subdomains)."""
+    clauses: list[str] = []
+    params: list[object] = []
+    for dom in sorted(exclude):
+        clauses.append("(LOWER(domain) = ? OR LOWER(domain) LIKE ?)")
+        params.extend([dom, f"%.{dom}"])
+    if not clauses:
+        return "", []
+    return " AND NOT (" + " OR ".join(clauses) + ")", params
 
 
 def store_result(conn: sqlite3.Connection, result: AggregateResult) -> int:
@@ -501,10 +513,14 @@ def get_domain_leaderboard(
     offset: int = 0,
     label_filter: str | None = None,
     sort: str = "score",
+    exclude: Collection[str] = (),
 ) -> list[dict]:
     """Return per-domain aggregated stats for the leaderboard."""
     params: list[object] = []
     where = "WHERE domain != ''"
+    excl_sql, excl_params = _exclude_clause(exclude)
+    where += excl_sql
+    params.extend(excl_params)
     having = ""
     if label_filter:
         having = "HAVING SUM(CASE WHEN label = ? THEN 1 ELSE 0 END) > 0"
@@ -526,28 +542,33 @@ def get_domain_leaderboard(
         ORDER BY {order}
         LIMIT ? OFFSET ?
         """,
-        ((*params, label_filter) if label_filter else tuple())
+        (*params, *((label_filter,) if label_filter else ()))
         + (max(1, min(limit, 500)), max(0, offset)),
     ).fetchall()
     return [dict(row) for row in rows]
 
 
-def count_domain_leaderboard(conn: sqlite3.Connection, label_filter: str | None = None) -> int:
+def count_domain_leaderboard(
+    conn: sqlite3.Connection,
+    label_filter: str | None = None,
+    exclude: Collection[str] = (),
+) -> int:
     """Count leaderboard domains using the same optional label semantics."""
+    excl_sql, params = _exclude_clause(exclude)
+    having = ""
     if label_filter:
-        return int(
-            conn.execute(
-                """
-                SELECT COUNT(*) FROM (
-                    SELECT domain FROM scans
-                    WHERE domain != ''
-                    GROUP BY domain
-                    HAVING SUM(CASE WHEN label = ? THEN 1 ELSE 0 END) > 0
-                )
-                """,
-                (label_filter,),
-            ).fetchone()[0]
-        )
+        having = "HAVING SUM(CASE WHEN label = ? THEN 1 ELSE 0 END) > 0"
+        params.append(label_filter)
     return int(
-        conn.execute("SELECT COUNT(DISTINCT domain) FROM scans WHERE domain != ''").fetchone()[0]
+        conn.execute(
+            f"""
+            SELECT COUNT(*) FROM (
+                SELECT domain FROM scans
+                WHERE domain != ''{excl_sql}
+                GROUP BY domain
+                {having}
+            )
+            """,
+            params,
+        ).fetchone()[0]
     )

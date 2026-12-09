@@ -17,6 +17,7 @@ from fastapi.responses import HTMLResponse, Response, StreamingResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.templating import Jinja2Templates
 
+from aidar.core.exclusions import is_excluded, load_exclude_set
 from aidar.db.database import get_connection
 from aidar.db.queries import (
     count_domain_leaderboard,
@@ -212,7 +213,29 @@ def _alt_domain(domain: str) -> str:
     return domain[4:] if domain.startswith("www.") else f"www.{domain}"
 
 
+_exclude_cache: tuple[Path, float, set[str]] | None = None
+
+
+def _excluded_domains() -> set[str]:
+    """Opted-out domains from domain_exclude.txt (AIDAR_EXCLUDE_FILE), cached by mtime."""
+    global _exclude_cache
+    path = Path(os.environ.get("AIDAR_EXCLUDE_FILE", REPO_DIR / "domain_exclude.txt"))
+    try:
+        mtime = path.stat().st_mtime
+    except OSError:
+        return set()
+    if _exclude_cache is None or _exclude_cache[:2] != (path, mtime):
+        _exclude_cache = (path, mtime, load_exclude_set(path))
+    return _exclude_cache[2]
+
+
+def _domain_excluded(domain: str) -> bool:
+    return is_excluded(domain, _excluded_domains())
+
+
 def _resolve_domain_stats(conn, domain: str) -> tuple[str, dict]:
+    if _domain_excluded(domain):
+        return domain, {"scans": 0}
     stats = get_domain_stats(conn, domain)
     if stats.get("scans", 0) > 0:
         return domain, stats
@@ -260,11 +283,15 @@ def _get_analyzer():
     if _analyzer is None:
         from aidar.core.analyzer import Analyzer
         from aidar.models.config import AppConfig
-        from aidar.patterns.loader import load_patterns, load_weight_config
+        from aidar.patterns.loader import (
+            default_patterns_dir,
+            load_patterns,
+            load_weight_config,
+        )
         from aidar.patterns.registry import PatternRegistry
 
         pd_env = os.environ.get("AIDAR_PATTERNS_DIR")
-        pd = Path(pd_env) if pd_env else Path(__file__).parent.parent / "patterns"
+        pd = Path(pd_env) if pd_env else (default_patterns_dir() or REPO_DIR / "patterns")
         patterns = load_patterns(pd)
         weights = load_weight_config(pd)
         registry = PatternRegistry(patterns)
@@ -416,13 +443,15 @@ def _index_context(
     limit = max(1, min(limit, 500))
     conn = get_conn()
     label_filter = label or None
-    total_domains = count_domain_leaderboard(conn, label_filter)
+    excluded = _excluded_domains()
+    total_domains = count_domain_leaderboard(conn, label_filter, exclude=excluded)
     leaderboard = get_domain_leaderboard(
         conn,
         limit=limit,
         offset=(page - 1) * limit,
         label_filter=label_filter,
         sort="alpha",
+        exclude=excluded,
     )
     return {
         "request": request,
@@ -463,6 +492,15 @@ async def submit_site(request: Request, background_tasks: BackgroundTasks):
         context["submit_error"] = "Enter a domain, like example.com."
         return templates.TemplateResponse(
             request=request, name="index.html", context=context, status_code=400
+        )
+
+    if _domain_excluded(domain):
+        context = _index_context(request)
+        context["submit_error"] = (
+            f"{domain} has opted out and is not scanned. See the about page for details."
+        )
+        return templates.TemplateResponse(
+            request=request, name="index.html", context=context, status_code=403
         )
 
     conn = get_conn()
@@ -508,6 +546,19 @@ async def domain_page(request: Request, domain: str, sort: str = "recent"):
         qs = f"?sort={sort}" if sort != "recent" else ""
         return RedirectResponse(url=f"/domain/{resolved}{qs}", status_code=302)
     scan_status = _scan_status_for(domain)
+    if _domain_excluded(domain):
+        return templates.TemplateResponse(
+            request=request,
+            name="domain_missing.html",
+            context={
+                "request": request,
+                "domain": domain,
+                "scan_status": None,
+                "excluded": True,
+                "read_only": _read_only(),
+            },
+            status_code=404,
+        )
     if stats.get("scans", 0) == 0:
         status_code = 200 if scan_status in ("queued", "running") else 404
         return templates.TemplateResponse(
@@ -976,6 +1027,13 @@ async def compare_page(request: Request, a: str = "", b: str = ""):
     )
 
 
+@app.get("/methodology")
+async def methodology():
+    from fastapi.responses import RedirectResponse
+
+    return RedirectResponse(url="/about#methodology", status_code=301)
+
+
 @app.get("/about", response_class=HTMLResponse)
 async def about(request: Request):
     return templates.TemplateResponse(request=request, name="about.html", context={"request": request})
@@ -989,8 +1047,11 @@ async def api_leaderboard(limit: int = 100, offset: int = 0, label: str | None =
     limit = max(1, min(limit, 100))
     offset = max(offset, 0)
     conn = get_conn()
-    items = get_domain_leaderboard(conn, limit=limit, offset=offset, label_filter=label)
-    total = count_domain_leaderboard(conn, label)
+    excluded = _excluded_domains()
+    items = get_domain_leaderboard(
+        conn, limit=limit, offset=offset, label_filter=label, exclude=excluded
+    )
+    total = count_domain_leaderboard(conn, label, exclude=excluded)
     return {
         "items": items,
         "limit": limit,
@@ -1035,7 +1096,13 @@ async def feed() -> Response:
     ElementTree.SubElement(channel, "title").text = "aidar.lol recent scans"
     ElementTree.SubElement(channel, "link").text = "https://aidar.lol/"
     ElementTree.SubElement(channel, "description").text = "Recent stylistic index scans"
-    for item in get_recent_scans(conn, limit=50):
+    excluded = _excluded_domains()
+    recent = [
+        item
+        for item in get_recent_scans(conn, limit=200)
+        if not is_excluded(str(item.get("domain") or ""), excluded)
+    ]
+    for item in recent[:50]:
         entry = ElementTree.SubElement(channel, "item")
         title = item.get("title") or item.get("url") or item.get("domain") or "Aidar scan"
         ElementTree.SubElement(entry, "title").text = str(title)

@@ -53,3 +53,32 @@ jobs:
 
       - name: Verify citations and manifest
         run: python3 scripts/check_upstreams.py --verify-citations
+
+  wheel:
+    name: Installed wheel smoke test
+    runs-on: ubuntu-latest
+
+    steps:
+      - name: Check out repo
+        uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Install uv
+        uses: astral-sh/setup-uv@v5
+
+      - name: Build wheel
+        run: uv build --wheel --out-dir "$RUNNER_TEMP/dist"
+
+      - name: Install wheel in a clean venv outside the checkout
+        run: |
+          python -m venv "$RUNNER_TEMP/venv"
+          "$RUNNER_TEMP/venv/bin/pip" install "$RUNNER_TEMP"/dist/aidar-*.whl
+
+      - name: Run aidar analyze from the installed wheel
+        working-directory: ${{ runner.temp }}
+        run: |
+          "$RUNNER_TEMP/venv/bin/aidar" analyze --text "It's worth noting that we delve into a rich tapestry of ideas. Moreover, this serves as a testament to the key takeaway."
