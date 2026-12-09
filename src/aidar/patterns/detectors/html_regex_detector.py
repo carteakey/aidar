@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import re
 
+from aidar.core.fetcher import strip_quote_elements
 from aidar.models.pattern import PatternDef
 from aidar.models.result import PatternResult
 from aidar.patterns.detectors.base import BaseDetector
@@ -34,7 +35,8 @@ class HTMLRegexDetector(BaseDetector):
         per_n = int(self.pattern.params.get("per_n_words", 1000))
 
         if raw_html is not None:
-            total = sum(len(r.findall(raw_html)) for r in self._compiled)
+            cleaned_html, _ = strip_quote_elements(raw_html)
+            total = sum(len(r.findall(cleaned_html)) for r in self._compiled)
         else:
             # Fallback: run text_patterns against plain text (covers markdown files)
             total = sum(len(r.findall(text)) for r in self._text_compiled)

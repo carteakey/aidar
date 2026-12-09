@@ -247,6 +247,8 @@ def _print_domain_summary(conn, domain: str) -> None:
     console.print(f"  Pages scanned : {stats['scans']}")
     console.print(f"  Avg index     : {stats['avg_score']}/100")
     console.print(f"  Range         : {stats['min_score']} – {stats['max_score']}")
+    if stats.get("excluded_quote_words"):
+        console.print(f"  Quoted words  : {stats['excluded_quote_words']:,} excluded")
     labels = stats.get("label_counts", {})
     console.print(
         f"  Labels        : "

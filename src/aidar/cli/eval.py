@@ -417,7 +417,11 @@ def score_rows(
             fetch = read_file(Path(row["path"]))
             score_vector = analyzer.run(fetch.text, fetch.word_count, raw_html=fetch.raw_html)
             aggregate = compute_aggregate(
-                score_vector, config, file_path=row["path"], word_count=fetch.word_count
+                score_vector,
+                config,
+                file_path=row["path"],
+                word_count=fetch.word_count,
+                excluded_quote_words=fetch.excluded_quote_words,
             )
         except Exception as e:  # noqa: BLE001 - a bad corpus entry must not kill the eval
             skipped.append({"path": row["path"], "reason": str(e)})

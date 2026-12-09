@@ -173,6 +173,7 @@ async def _scan_one(url, analyzer, config, client, semaphore, delay, progress, t
                 word_count=fetch.word_count,
                 published_date=fetch.published_date,
                 title=fetch.title,
+                excluded_quote_words=fetch.excluded_quote_words,
             )
             return result
         except FetchError:

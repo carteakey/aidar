@@ -104,13 +104,14 @@ async def _run_domain_scan(
             async with semaphore:
                 try:
                     fetch = await fetch_url_async(url, client)
-                    sv = analyzer.run(fetch.text, fetch.word_count)
+                    sv = analyzer.run(fetch.text, fetch.word_count, raw_html=fetch.raw_html)
                     return compute_aggregate(
                         sv, config,
                         url=url,
                         word_count=fetch.word_count,
                         published_date=fetch.published_date,
                         title=fetch.title,
+                        excluded_quote_words=fetch.excluded_quote_words,
                     )
                 except Exception:
                     return None
