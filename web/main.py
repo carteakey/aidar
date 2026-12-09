@@ -260,11 +260,15 @@ def _get_analyzer():
     if _analyzer is None:
         from aidar.core.analyzer import Analyzer
         from aidar.models.config import AppConfig
-        from aidar.patterns.loader import load_patterns, load_weight_config
+        from aidar.patterns.loader import (
+            default_patterns_dir,
+            load_patterns,
+            load_weight_config,
+        )
         from aidar.patterns.registry import PatternRegistry
 
         pd_env = os.environ.get("AIDAR_PATTERNS_DIR")
-        pd = Path(pd_env) if pd_env else Path(__file__).parent.parent / "patterns"
+        pd = Path(pd_env) if pd_env else (default_patterns_dir() or REPO_DIR / "patterns")
         patterns = load_patterns(pd)
         weights = load_weight_config(pd)
         registry = PatternRegistry(patterns)

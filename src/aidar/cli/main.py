@@ -6,12 +6,8 @@ import click
 
 from aidar.core.analyzer import Analyzer
 from aidar.models.config import AppConfig
-from aidar.patterns.loader import load_patterns, load_weight_config
+from aidar.patterns.loader import default_patterns_dir, load_patterns, load_weight_config
 from aidar.patterns.registry import PatternRegistry
-
-# Default patterns directory: repo root's patterns/ folder
-_DEFAULT_PATTERNS_DIR = Path(__file__).parent.parent.parent.parent / "patterns"
-
 
 def _resolve_patterns_dir(override: str | None) -> Path:
     if override:
@@ -20,9 +16,10 @@ def _resolve_patterns_dir(override: str | None) -> Path:
             raise click.BadParameter(f"Patterns directory does not exist: {p}")
         return p
 
-    # Try the default location relative to the package
-    if _DEFAULT_PATTERNS_DIR.is_dir():
-        return _DEFAULT_PATTERNS_DIR
+    # Packaged data (installed wheel) or the repo checkout's patterns/ folder
+    default = default_patterns_dir()
+    if default is not None:
+        return default
 
     raise click.UsageError(
         "Could not find the patterns/ directory. Use --patterns-dir to specify its location."

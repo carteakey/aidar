@@ -4,7 +4,7 @@ build-backend = "hatchling.build"
 
 [project]
 name = "aidar"
-version = "0.4.0"
+version = "0.5.0"
 description = "Track stylistic patterns across the web to surface AI-era writing trends"
 readme = "README.md"
 license = { file = "LICENSE" }
@@ -53,7 +53,7 @@ aidar = "aidar.cli.main:aidar"
 [tool.hatch.build.targets.wheel]
 packages = ["src/aidar"]
 
-[tool.hatch.build.targets.wheel.shared-data]
+[tool.hatch.build.targets.wheel.force-include]
 "patterns" = "aidar/patterns_data"
 
 [tool.uv]
