@@ -1,6 +1,7 @@
 from __future__ import annotations
 
 import asyncio
+import hashlib
 import io
 import json
 import os
@@ -105,6 +106,9 @@ templates.env.filters["nband"] = norm_band
 templates.env.globals["BAND_LABEL"] = BAND_LABEL
 templates.env.globals["HUMAN_MAX"] = HUMAN_MAX
 templates.env.globals["AI_MIN"] = AI_MIN
+templates.env.globals["style_version"] = hashlib.sha256(
+    (BASE_DIR / "static" / "style.css").read_bytes()
+).hexdigest()[:8]
 
 
 def _trend_chart(trend: list[dict], width: int = 720, height: int = 180) -> dict | None:
