@@ -43,6 +43,9 @@
   {% if percentile is defined and percentile %}
   <span>at or above <b>{{ (percentile * 100) | int }}%</b> of all pages read</span>
   {% endif %}
+  {% if stats.excluded_quote_words %}
+  <span><b>{{ "{:,}".format(stats.excluded_quote_words) }}</b> quoted excluded</span>
+  {% endif %}
   <span>last read {{ stats.latest[:10] if stats.latest else '—' }}</span>
 </div>
 
@@ -145,7 +148,7 @@
 <div class="table-wrap">
 <table class="ledger">
   <thead>
-    <tr><th scope="col">page</th><th scope="col">score</th><th scope="col" class="num hide-sm">words</th><th scope="col" class="hide-sm">read on</th></tr>
+    <tr><th scope="col">page</th><th scope="col">score</th><th scope="col" class="num hide-sm">words</th><th scope="col" class="num hide-sm" title="Words inside &lt;blockquote&gt; and &lt;q&gt; excluded from scoring">quoted</th><th scope="col" class="hide-sm">read on</th></tr>
   </thead>
   <tbody>
     {% for scan in scans %}
@@ -154,6 +157,7 @@
       <td class="url"><a href="{{ scan.url }}" target="_blank" rel="noopener" title="{{ scan.url }}">{{ scan.url | replace('https://', '') | replace('http://', '') }}</a></td>
       <td><span class="score band-{{ s | band }}"><b>{{ s }}</b><span class="rule" aria-hidden="true"><i style="width:{{ s }}%"></i></span></span></td>
       <td class="num quiet hide-sm">{{ "{:,}".format(scan.word_count or 0) }}</td>
+      <td class="num quiet hide-sm">{{ scan.excluded_quote_words if scan.excluded_quote_words is not none else '—' }}</td>
       <td class="quiet small hide-sm">{{ scan.scanned_at[:10] if scan.scanned_at else '—' }}</td>
     </tr>
     {% endfor %}

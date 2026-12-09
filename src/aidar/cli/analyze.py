@@ -111,6 +111,7 @@ def analyze(
         word_count=fetch.word_count,
         published_date=fetch.published_date,
         title=fetch.title,
+        excluded_quote_words=fetch.excluded_quote_words,
     )
 
     # Model comparison

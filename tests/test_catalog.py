@@ -170,6 +170,48 @@ def test_bootstrap_write_replaces_legacy_sections_preserves_handwritten(
     assert "`fixture_structure`" in text and "structural" in text
     assert "tropes-fyi" in text  # source id from sources.yaml
     assert "0.2" in text and "1.5" in text  # thresholds rendered
+    # aggregation mode & cluster defaults appear inside generated block
+    generated = text.split("<!-- BEGIN GENERATED")[1].split("<!-- END GENERATED")[0]
+    assert "## Aggregation" in generated
+    assert "| `aggregation` | `mean` |" in generated
+    assert "| `cluster.firing_threshold` | `0.3` |" in generated
+    assert "| `cluster.scale` | `0.15` |" in generated
+    assert "| `cluster.k` | `3` |" in generated
+
+
+def test_catalog_reads_aggregation_and_cluster_from_weights_yaml(
+    fixture_repo: tuple[Path, Path],
+) -> None:
+    tmp_path, doc = fixture_repo
+    weights_path = tmp_path / "patterns" / "_weights.yaml"
+    weights_path.write_text(
+        FIXTURE_WEIGHTS
+        + "aggregation: mean_plus_cluster\n"
+        + "cluster:\n"
+        + "  firing_threshold: 0.45\n"
+        + "  scale: 0.25\n"
+        + "  k: 4\n",
+        encoding="utf-8",
+    )
+    res = _invoke(["patterns", "catalog", "--write", "--file", str(doc)], tmp_path)
+    assert res.exit_code == 0, res.output
+    generated = doc.read_text(encoding="utf-8").split("<!-- BEGIN GENERATED")[1].split(
+        "<!-- END GENERATED"
+    )[0]
+    assert "| `aggregation` | `mean_plus_cluster` |" in generated
+    assert "| `cluster.firing_threshold` | `0.45` |" in generated
+    assert "| `cluster.scale` | `0.25` |" in generated
+    assert "| `cluster.k` | `4` |" in generated
+    assert _invoke(["patterns", "catalog", "--check", "--file", str(doc)], tmp_path).exit_code == 0
+
+    # Changing aggregation in _weights.yaml makes --check fail until regenerated
+    weights_path.write_text(
+        weights_path.read_text(encoding="utf-8").replace(
+            "aggregation: mean_plus_cluster", "aggregation: noisy_or"
+        ),
+        encoding="utf-8",
+    )
+    assert _invoke(["patterns", "catalog", "--check", "--file", str(doc)], tmp_path).exit_code == 1
 
 
 def test_inventory_is_sorted_by_category_then_id(fixture_repo: tuple[Path, Path]) -> None:

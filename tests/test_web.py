@@ -1,11 +1,18 @@
 from __future__ import annotations
 
 import asyncio
+import json
+from datetime import UTC, datetime
 from pathlib import Path
 
 import pytest
 
+pytest.importorskip("fastapi")
+from fastapi.testclient import TestClient
+
+from aidar.core.discovery import DiscoveryResult
 from aidar.core.fetcher import FetchResult
+from aidar.db.database import get_connection
 from aidar.models.config import AppConfig, WeightConfig
 from web import main as web_main
 
@@ -49,7 +56,13 @@ def test_web_background_scan_passes_raw_html(monkeypatch, tmp_path) -> None:
     monkeypatch.setattr("aidar.core.fetcher.fetch_url_async", fake_fetch_url_async)
     monkeypatch.setattr(
         "aidar.core.discovery.discover_urls",
-        lambda base_url: (["https://example.com/post"], "sitemap"),
+        lambda *args, **kwargs: DiscoveryResult(
+            target="example.com",
+            base_url="https://example.com",
+            path_prefix="",
+            urls=["https://example.com/post"],
+            source="sitemap",
+        ),
     )
 
     web_main._scan_status.clear()
@@ -110,11 +123,9 @@ def test_sources_manifest_loads_and_links_patterns() -> None:
 
 
 def test_pages_render_on_empty_database(monkeypatch, tmp_path) -> None:
-    from fastapi.testclient import TestClient
-
     monkeypatch.setattr(web_main, "DB_PATH", str(tmp_path / "empty.db"))
     client = TestClient(web_main.app)
-    for path in ["/", "/patterns", "/patterns/em_dash_overuse", "/sources", "/about"]:
+    for path in ["/", "/patterns", "/patterns/em_dash_overuse", "/sources", "/about", "/healthz"]:
         response = client.get(path)
         assert response.status_code == 200, path
     assert client.get("/domain/never-read.example").status_code == 404
@@ -122,3 +133,75 @@ def test_pages_render_on_empty_database(monkeypatch, tmp_path) -> None:
     empty = client.post("/submit", data={"domain": "  "})
     assert empty.status_code == 400
     assert "Enter a domain" in empty.text
+
+
+@pytest.fixture()
+def populated_client(tmp_path, monkeypatch):
+    db_path = tmp_path / "test_aidar.db"
+    conn = get_connection(db_path)
+    conn.execute(
+        """
+        INSERT INTO scans
+            (url, domain, file_path, word_count, score, label, score_json,
+             scanned_at, published_date, title, excluded_quote_words)
+        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "https://example.com/post-1",
+            "example.com",
+            450,
+            42,
+            "LIKELY AI",
+            json.dumps(
+                {
+                    "phrases": 0.3,
+                    "punctuation": 0.5,
+                    "structure": 0.2,
+                    "vocabulary": 0.4,
+                    "tropes": 0.6,
+                    "emoji": 0.0,
+                }
+            ),
+            datetime(2026, 3, 13, 17, 0, 0, tzinfo=UTC).isoformat(),
+            "2026-03-10",
+            "Test Post",
+            37,
+        ),
+    )
+    scan_id = conn.execute("SELECT id FROM scans").fetchone()[0]
+    conn.execute(
+        """
+        INSERT INTO pattern_scores
+            (scan_id, pattern_id, category, raw_value, norm_score, pattern_version, pattern_hash)
+        VALUES (?, ?, ?, ?, ?, ?, ?)
+        """,
+        (scan_id, "em_dash_overuse", "punctuation", 5.0, 0.5, 1, "abc123"),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(web_main, "DB_PATH", str(db_path))
+    return TestClient(web_main.app)
+
+
+def test_populated_routes_render(populated_client):
+    r_index = populated_client.get("/")
+    assert r_index.status_code == 200
+    assert "example.com" in r_index.text
+
+    r_domain = populated_client.get("/domain/example.com")
+    assert r_domain.status_code == 200
+    assert "example.com" in r_domain.text
+    assert "42" in r_domain.text
+    assert "37" in r_domain.text
+
+    assert populated_client.get("/patterns").status_code == 200
+    assert populated_client.get("/patterns/em_dash_overuse").status_code == 200
+    assert populated_client.get("/sources").status_code == 200
+    assert populated_client.get("/about").status_code == 200
+    assert populated_client.get("/api/leaderboard").status_code == 200
+    assert populated_client.get("/api/domain/example.com").status_code == 200
+    assert populated_client.get("/api/docs").status_code == 200
+    assert populated_client.get("/feed.xml").status_code == 200
+    assert populated_client.get("/badge/example.com").status_code == 200
+    assert populated_client.get("/og/example.com").status_code == 200

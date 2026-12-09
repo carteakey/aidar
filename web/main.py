@@ -212,33 +212,43 @@ def _get_analyzer():
     return _analyzer, _analyzer_config
 
 
-async def _run_domain_scan(domain: str, limit: int = 200) -> None:
+async def _run_domain_scan(
+    domain: str,
+    limit: int = 200,
+    discovery_timeout: float | None = None,
+) -> None:
     """Background task: discover → filter → scan → store results for a domain."""
-    from aidar.core.discovery import discover_urls, normalize_domain
+    from aidar.core.discovery import DEFAULT_DISCOVERY_TIMEOUT, _normalize_domain, discover_urls
     from aidar.core.ingestion import ScanSummary, filter_prose_urls, scan_urls
     from aidar.db.queries import store_result, url_already_scanned
 
+    timeout = DEFAULT_DISCOVERY_TIMEOUT if discovery_timeout is None else discovery_timeout
+
     _scan_status[domain] = "running"
     try:
-        base_url = normalize_domain(domain)
-        urls, _ = discover_urls(base_url)
-        summary = ScanSummary(discovered=len(urls))
+        base_url = _normalize_domain(domain)
+        conn = get_conn()
+        skip = ("/tag/", "/page/", "/author/", "/category/")
+        discovery = discover_urls(
+            domain,
+            limit=limit,
+            timeout=timeout,
+            skip_patterns=skip,
+            exclude=lambda u: url_already_scanned(conn, u),
+        )
+        urls = discovery.urls
+        summary = ScanSummary(discovered=len(urls) + discovery.excluded_count)
+        if discovery.excluded_count:
+            summary.filtered += discovery.excluded_count
+            summary.reasons["already_scanned"] += discovery.excluded_count
         if not urls:
             _scan_summaries[domain] = summary.as_dict()
-            _scan_status[domain] = "error:no_urls"
+            _scan_status[domain] = "done" if discovery.excluded_count > 0 else "error:no_urls"
             return
 
         filtered = filter_prose_urls(urls, base_url=base_url)
         urls = filtered.kept
         summary.record_rejections(filtered.rejected)
-
-        conn = get_conn()
-        before = len(urls)
-        urls = [u for u in urls if not url_already_scanned(conn, u)]
-        existing = before - len(urls)
-        summary.filtered += existing
-        if existing:
-            summary.reasons["already_scanned"] += existing
         if len(urls) > limit:
             deferred = len(urls) - limit
             summary.filtered += deferred

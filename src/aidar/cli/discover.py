@@ -3,7 +3,26 @@ from __future__ import annotations
 import click
 
 from aidar.cli.main import aidar
-from aidar.core.discovery import discover_urls, normalize_domain
+from aidar.core.discovery import (
+    DEFAULT_DISCOVERY_TIMEOUT,
+    DiscoveryResult,
+    _from_rss,
+    _from_sitemap,
+    _normalize_domain,
+    _parse_target,
+    discover_urls,
+)
+
+__all__ = [
+    "DEFAULT_DISCOVERY_TIMEOUT",
+    "DiscoveryResult",
+    "_from_rss",
+    "_from_sitemap",
+    "_normalize_domain",
+    "_parse_target",
+    "discover",
+    "discover_urls",
+]
 
 
 @aidar.command()
@@ -35,6 +54,13 @@ from aidar.core.discovery import discover_urls, normalize_domain
     show_default=True,
     help="Comma-separated URL suffixes/patterns to keep (empty = keep all)",
 )
+@click.option(
+    "--discovery-timeout",
+    default=DEFAULT_DISCOVERY_TIMEOUT,
+    show_default=True,
+    type=float,
+    help="Max seconds for sitemap discovery before timing out",
+)
 @click.pass_context
 def discover(
     ctx: click.Context,
@@ -43,21 +69,31 @@ def discover(
     limit: int,
     source_type: str,
     filter_ext: str,
+    discovery_timeout: float,
 ) -> None:
     """Discover article URLs for a domain via sitemap or RSS feed.
 
     Outputs one URL per line to stdout (or --output file).
     Pipe directly into --batch: aidar discover example.com -o urls.txt
     """
-    base_url = normalize_domain(domain)
-    click.echo(f"Discovering URLs for {base_url} ...", err=True)
-    urls, method = discover_urls(base_url, source_type)
-    if urls:
-        click.echo(f"Found {len(urls)} URLs via {method}.", err=True)
+    base_url, path_prefix = _parse_target(domain)
+    scope_label = f"{base_url}{path_prefix}" if path_prefix else base_url
+    click.echo(f"Discovering URLs for {scope_label} ...", err=True)
 
+    result = discover_urls(
+        domain,
+        limit=limit,
+        source_type=source_type,
+        timeout=discovery_timeout,
+    )
+    if result.summary:
+        click.echo(result.summary, err=True)
+
+    urls = result.urls
     if not urls:
         click.echo(
-            f"No URLs found for {base_url}. Try --type rss or --type sitemap explicitly.",
+            f"No URLs found for {scope_label}. "
+            "Try --type rss or --type sitemap explicitly.",
             err=True,
         )
         raise SystemExit(1)
@@ -77,15 +113,6 @@ def discover(
             u for u in urls if any(u.endswith(e) or "/" in u.split(base_url)[-1] for e in exts)
         ]
         urls = filtered
-
-    # Deduplicate, preserve order
-    seen: set[str] = set()
-    deduped = []
-    for u in urls:
-        if u not in seen:
-            seen.add(u)
-            deduped.append(u)
-    urls = deduped
 
     if limit > 0:
         urls = urls[:limit]

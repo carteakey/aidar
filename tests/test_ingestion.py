@@ -58,16 +58,19 @@ def test_large_mixed_sitemap_keeps_only_article_routes() -> None:
 
 
 def test_discovery_falls_back_to_rss(monkeypatch) -> None:
-    monkeypatch.setattr("aidar.core.discovery.from_sitemap", lambda base_url: [])
     monkeypatch.setattr(
-        "aidar.core.discovery.from_rss",
-        lambda base_url: ["https://example.com/posts/from-feed"],
+        "aidar.core.discovery._walk_sitemaps",
+        lambda *args, **kwargs: ([], False, 0),
+    )
+    monkeypatch.setattr(
+        "aidar.core.discovery._collect_rss",
+        lambda *args, **kwargs: (["https://example.com/posts/from-feed"], 0),
     )
 
-    urls, method = discover_urls("https://example.com")
+    result = discover_urls("https://example.com")
 
-    assert urls == ["https://example.com/posts/from-feed"]
-    assert method == "RSS/Atom"
+    assert result.urls == ["https://example.com/posts/from-feed"]
+    assert result.source == "rss"
 
 
 def test_fetch_reports_403_without_retry() -> None:

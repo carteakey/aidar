@@ -50,8 +50,9 @@ aidar analyze --text "paste your article here"
 # Compare multiple pages side by side
 aidar compare https://site1.com https://site2.com https://site3.com
 
-# Discover all pages on a site, then bulk scan
-aidar discover example.com -o urls.txt
+# Discover all pages on a site (or subpath), then bulk scan
+aidar discover example.com --limit 40 --discovery-timeout 90 -o urls.txt
+aidar track example.com/blog --limit 40 --discovery-timeout 90
 aidar scan --batch urls.txt --concurrency 20 --min-words 50 --save
 
 # Inspect loaded signal patterns

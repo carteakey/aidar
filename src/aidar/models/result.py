@@ -52,6 +52,7 @@ class AggregateResult:
     published_date: str | None = None  # ISO date from article metadata e.g. "2024-03-15"
     title: str | None = None
     source_url: str | None = None  # Original URL when fetched through an archive/snapshot
+    excluded_quote_words: int = 0
     model_match: dict[str, float] | None = None
 
     def as_dict(self) -> dict:
@@ -62,6 +63,7 @@ class AggregateResult:
             "published_date": self.published_date,
             "title": self.title,
             "source_url": self.source_url,
+            "excluded_quote_words": self.excluded_quote_words,
             "aggregate_score": self.aggregate_score,
             "label": self.label,
             "scanned_at": self.scanned_at.isoformat(),

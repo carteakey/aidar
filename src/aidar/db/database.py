@@ -17,6 +17,7 @@ CREATE TABLE IF NOT EXISTS scans (
     published_date  TEXT,    -- ISO date extracted from article metadata e.g. "2024-03-15"
     title           TEXT,
     source_url      TEXT,    -- Original URL when fetched from an archive snapshot
+    excluded_quote_words INTEGER,
     UNIQUE(url)
 );
 
@@ -71,6 +72,8 @@ def _migrate(conn: sqlite3.Connection) -> None:
         conn.execute("ALTER TABLE scans ADD COLUMN title TEXT")
     if "source_url" not in scan_cols:
         conn.execute("ALTER TABLE scans ADD COLUMN source_url TEXT")
+    if "excluded_quote_words" not in scan_cols:
+        conn.execute("ALTER TABLE scans ADD COLUMN excluded_quote_words INTEGER")
 
     # Re-apply additive indexes for existing DBs.
     conn.executescript(

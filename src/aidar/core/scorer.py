@@ -12,6 +12,7 @@ def compute_aggregate(
     word_count: int = 0,
     published_date: str | None = None,
     title: str | None = None,
+    excluded_quote_words: int = 0,
 ) -> AggregateResult:
     """Weighted sum of category scores → 0-100 aggregate with label."""
     weights = config.weights
@@ -42,6 +43,7 @@ def compute_aggregate(
         label=label,
         published_date=published_date,
         title=title,
+        excluded_quote_words=excluded_quote_words,
     )
 
 

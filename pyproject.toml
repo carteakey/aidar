@@ -8,7 +8,7 @@ version = "0.4.0"
 description = "Track stylistic patterns across the web to surface AI-era writing trends"
 readme = "README.md"
 license = { file = "LICENSE" }
-requires-python = ">=3.11,<3.13"
+requires-python = ">=3.11"
 keywords = ["ai-detection", "nlp", "cli", "text-analysis", "stylometry"]
 classifiers = [
     "Development Status :: 3 - Alpha",
@@ -57,7 +57,7 @@ packages = ["src/aidar"]
 "patterns" = "aidar/patterns_data"
 
 [tool.uv]
-required-version = ">=0.11,<0.12"
+required-version = ">=0.11"
 
 [tool.ruff]
 line-length = 100

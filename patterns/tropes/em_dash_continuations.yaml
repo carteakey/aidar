@@ -1,0 +1,22 @@
+id: em_dash_continuations
+version: 1
+name: Em-Dash Pivot Continuations
+description: >
+  Mid-sentence em-dash pivots ("—it's", "—but", spaced or unspaced) used for
+  dramatic contrast or reframing. Supersedes the "—it's" and "—but" fragment
+  terms formerly in ai_writing_tropes.yaml (moved, not duplicated) so
+  ai_writing_tropes can use word_boundary matching.
+category: tropes
+weight: 0.40
+detection_type: regex
+severity: medium
+references:
+  - https://tropes.fyi/directory
+params:
+  patterns:
+    # "Foo—it's bar", "Foo — it's bar", "Foo—but bar", "Foo — but bar"
+    - '—\s*(?:it[''’]s|but)\b'
+
+  per_n_words: 1000
+  threshold_low: 0.3
+  threshold_high: 1.5

@@ -2,14 +2,14 @@ from __future__ import annotations
 
 import asyncio
 import sqlite3
-from typing import TypedDict
+from typing import Any, TypedDict
 from urllib.parse import urlparse
 
 import click
 
 from aidar.cli.main import aidar
 from aidar.core.analyzer import Analyzer
-from aidar.core.discovery import discover_urls, normalize_domain
+from aidar.core.discovery import DEFAULT_DISCOVERY_TIMEOUT, _parse_target, discover_urls
 from aidar.core.ingestion import ScanSummary, filter_prose_urls, scan_urls
 from aidar.models.config import AppConfig
 from aidar.output.renderer import console
@@ -73,6 +73,13 @@ class TrackSummary(TypedDict):
     default=(),
     help="Skip URLs containing this substring (e.g. /tag/, /page/). Repeatable.",
 )
+@click.option(
+    "--discovery-timeout",
+    default=DEFAULT_DISCOVERY_TIMEOUT,
+    show_default=True,
+    type=float,
+    help="Max seconds for sitemap discovery before timing out",
+)
 @click.pass_context
 def track(
     ctx: click.Context,
@@ -84,6 +91,7 @@ def track(
     source: str,
     rescan_stale: bool,
     skip_patterns: tuple[str, ...],
+    discovery_timeout: float,
 ) -> None:
     """Discover and scan all pages for a domain, save results to DB.
 
@@ -108,6 +116,7 @@ def track(
         source=source,
         rescan_stale=rescan_stale,
         skip_patterns=skip_patterns,
+        discovery_timeout=discovery_timeout,
     )
 
 
@@ -124,31 +133,48 @@ def run_track_domain(
     source: str = "auto",
     rescan_stale: bool = True,
     skip_patterns: tuple[str, ...] = (),
-) -> TrackSummary:
+    discovery_timeout: float = DEFAULT_DISCOVERY_TIMEOUT,
+) -> dict[str, Any]:
     """
     Shared track execution for CLI and background worker.
     Returns summary counters for observability.
     """
-    base_url = normalize_domain(domain)
-    domain_name = urlparse(base_url).netloc
-
-    console.print(f"\n[bold]Tracking:[/bold] {domain_name}")
-    console.print("[dim]Discovering URLs...[/dim]")
-
     from aidar.db.database import get_connection
     from aidar.db.queries import store_result, url_already_scanned
 
+    base_url, path_prefix = _parse_target(domain)
+    domain_name = urlparse(base_url).netloc
+    scope_label = f"{domain_name}{path_prefix}" if path_prefix else domain_name
+
+    console.print(f"\n[bold]Tracking:[/bold] {scope_label}")
+    console.print("[dim]Discovering URLs...[/dim]")
+
     conn = get_connection(db_path)
 
-    urls, discovery_method = discover_urls(base_url, source)
-    discovered_count = len(urls)
+    discovery = discover_urls(
+        domain,
+        limit=limit,
+        source_type=source,
+        timeout=discovery_timeout,
+        skip_patterns=skip_patterns,
+        exclude=(lambda u: url_already_scanned(conn, u)) if skip_existing else None,
+    )
+
+    urls = discovery.urls
+    discovered_count = len(urls) + discovery.excluded_count
     summary = ScanSummary(discovered=discovered_count)
-    if urls:
-        console.print(f"[dim]Discovered {len(urls)} URLs via {discovery_method}.[/dim]")
+    if skip_existing and discovery.excluded_count:
+        summary.filtered += discovery.excluded_count
+        summary.reasons["already_scanned"] += discovery.excluded_count
+    if discovery.summary:
+        style = "yellow" if (discovery.sitemap_timed_out or discovery.source == "rss") else "dim"
+        console.print(f"[{style}]{discovery.summary}[/{style}]")
+    if discovered_count > 0:
+        console.print(f"[dim]Discovered {discovered_count} URLs.[/dim]")
+        if skip_existing and discovery.excluded_count:
+            console.print(f"[dim]Skipping {discovery.excluded_count} already-scanned URLs.[/dim]")
     else:
-        console.print(
-            f"[yellow]Could not discover any URLs for {domain_name} via {source}.[/yellow]"
-        )
+        console.print(f"[yellow]Could not discover any URLs for {scope_label} via {source}.[/yellow]")
 
     filtered_urls = filter_prose_urls(urls, base_url=base_url, skip_patterns=skip_patterns)
     urls = filtered_urls.kept
@@ -206,6 +232,8 @@ def run_track_domain(
             "attempted": 0,
             "failed": 0,
             "reasons": dict(summary.reasons),
+            "discovery_summary": discovery.summary,
+            "sitemap_timed_out": discovery.sitemap_timed_out,
         }
 
     if len(urls) > limit:
@@ -240,6 +268,8 @@ def run_track_domain(
         "attempted": summary.attempted,
         "failed": summary.failed,
         "reasons": dict(sorted(summary.reasons.items())),
+        "discovery_summary": discovery.summary,
+        "sitemap_timed_out": discovery.sitemap_timed_out,
     }
 
 
@@ -254,6 +284,8 @@ def _print_domain_summary(conn: sqlite3.Connection, domain: str) -> None:
     console.print(f"  Pages scanned : {stats['scans']}")
     console.print(f"  Avg index     : {stats['avg_score']}/100")
     console.print(f"  Range         : {stats['min_score']} – {stats['max_score']}")
+    if stats.get("excluded_quote_words"):
+        console.print(f"  Quoted words  : {stats['excluded_quote_words']:,} excluded")
     labels = stats.get("label_counts", {})
     console.print(
         f"  Labels        : "

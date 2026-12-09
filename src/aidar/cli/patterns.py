@@ -205,6 +205,30 @@ def _render_catalog_block(
     lines += ["", "Source: [`patterns/_weights.yaml`](../patterns/_weights.yaml)", ""]
 
     lines += [
+        "## Aggregation",
+        "",
+        "| Setting | Value | Notes |",
+        "|---|---|---|",
+        (
+            f"| `aggregation` | `{weights.aggregation}` "
+            "| Category score combiner (`mean`, `noisy_or`, `mean_plus_cluster`) |"
+        ),
+        (
+            f"| `cluster.firing_threshold` | `{_fmt_num(weights.cluster.firing_threshold)}` "
+            "| Used only when `aggregation` is `mean_plus_cluster` |"
+        ),
+        (
+            f"| `cluster.scale` | `{_fmt_num(weights.cluster.scale)}` "
+            "| Used only when `aggregation` is `mean_plus_cluster` |"
+        ),
+        (
+            f"| `cluster.k` | `{_fmt_num(weights.cluster.k)}` "
+            "| Used only when `aggregation` is `mean_plus_cluster` |"
+        ),
+        "",
+    ]
+
+    lines += [
         "## Aggregate Labels",
         "",
         "| Label | Aggregate score |",

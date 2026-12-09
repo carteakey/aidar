@@ -210,6 +210,7 @@ async def scan_one(
                     word_count=fetch.word_count,
                     published_date=fetch.published_date,
                     title=fetch.title,
+                    excluded_quote_words=fetch.excluded_quote_words,
                 ),
             )
         except FetchError as exc:
