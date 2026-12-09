@@ -9,6 +9,7 @@ dist/
 .eggs/
 .env
 .venv
+uv.lock
 env/
 venv/
 .pytest_cache/
