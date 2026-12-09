@@ -265,3 +265,111 @@ def test_cli_verify_citations_offline(tmp_path):
     )
     assert proc.returncode == 0, proc.stdout + proc.stderr
     assert "0 papers checked, 0 unresolved" in proc.stdout
+
+
+def test_resolve_paper_transient_http_raises_for_warn(monkeypatch):
+    def service_unavailable(url, token):
+        raise urllib.error.HTTPError(url, 503, "Service Unavailable", None, None)
+
+    def rate_limited(url, token):
+        raise urllib.error.HTTPError(url, 429, "Too Many Requests", None, None)
+
+    monkeypatch.setattr(cu, "http_text", service_unavailable)
+    with pytest.raises(RuntimeError, match="arXiv HTTP 503"):
+        cu.resolve_paper({"locator": "arXiv:2412.11385"}, None)
+
+    monkeypatch.setattr(cu, "http_json", rate_limited)
+    with pytest.raises(RuntimeError, match="Crossref HTTP 429"):
+        cu.resolve_paper({"locator": "doi:10.1016/j.rmal.2024.100168"}, None)
+
+
+def test_verify_citations_network_error_warns_and_exits_zero(tmp_path, monkeypatch, capsys):
+    m = tmp_path / "sources.yaml"
+    m.write_text(
+        "sources:\n"
+        "  - id: paper-arxiv\n"
+        "    kind: paper\n"
+        "    locator: arXiv:2412.11385\n"
+        "    pinned: null\n"
+        "    derived_patterns: []\n"
+        "  - id: paper-doi\n"
+        "    kind: paper\n"
+        "    locator: doi:10.1016/j.rmal.2024.100168\n"
+        "    pinned: null\n"
+        "    derived_patterns: []\n"
+    )
+    empty = tmp_path / "patterns"
+    empty.mkdir()
+
+    def network_down(url, token):
+        raise urllib.error.URLError("nodename nor servname provided")
+
+    monkeypatch.setattr(cu, "http_text", network_down)
+    monkeypatch.setattr(
+        cu,
+        "http_json",
+        lambda url, token: (_ for _ in ()).throw(
+            urllib.error.HTTPError(url, 503, "Service Unavailable", None, None)
+        ),
+    )
+    monkeypatch.setattr(
+        sys, "argv",
+        ["check_upstreams.py", "--manifest", str(m), "--patterns-dir", str(empty), "--verify-citations"],
+    )
+
+    rc = cu.main()
+    out = capsys.readouterr().out
+    assert rc == 0
+    assert "WARN   paper paper-arxiv: could not verify" in out
+    assert "WARN   paper paper-doi: could not verify" in out
+    assert "2 papers checked, 0 unresolved, 2 unchecked" in out
+
+
+def test_verify_citations_unresolvable_and_untracked_still_fail(tmp_path, monkeypatch, capsys):
+    m = tmp_path / "sources.yaml"
+    m.write_text(
+        "sources:\n"
+        "  - id: paper-net-err\n"
+        "    kind: paper\n"
+        "    locator: arXiv:2412.11385\n"
+        "    pinned: null\n"
+        "    derived_patterns: []\n"
+        "  - id: paper-404\n"
+        "    kind: paper\n"
+        "    locator: doi:10.1080/09296174.1990.10820076\n"
+        "    pinned: null\n"
+        "    derived_patterns: []\n"
+    )
+    pdir = tmp_path / "patterns" / "phrases"
+    pdir.mkdir(parents=True)
+    (pdir / "untracked.yaml").write_text(
+        "id: untracked_pat\n"
+        "name: Untracked\n"
+        "references:\n"
+        "  - https://untracked.example/post\n"
+    )
+
+    monkeypatch.setattr(
+        cu,
+        "http_text",
+        lambda url, token: (_ for _ in ()).throw(urllib.error.URLError("timed out")),
+    )
+    monkeypatch.setattr(
+        cu,
+        "http_json",
+        lambda url, token: (_ for _ in ()).throw(
+            urllib.error.HTTPError(url, 404, "Not Found", None, None)
+        ),
+    )
+    monkeypatch.setattr(
+        sys, "argv",
+        ["check_upstreams.py", "--manifest", str(m), "--patterns-dir", str(tmp_path / "patterns"), "--verify-citations"],
+    )
+
+    rc = cu.main()
+    out = capsys.readouterr().out
+    assert rc == 1
+    assert "FAIL   pattern untracked_pat" in out
+    assert "WARN   paper paper-net-err: could not verify" in out
+    assert "FAIL   paper paper-404: Crossref HTTP 404" in out
+    assert "2 papers checked, 2 unresolved, 1 unchecked" in out

@@ -13,7 +13,9 @@ Read-only: prints what changed and how to refresh; never edits files.
                                                   # via the export API, DOI ->
                                                   # Crossref) and require every
                                                   # pattern reference to be
-                                                  # tracked; exit 1 on failure.
+                                                  # tracked; network failures
+                                                  # WARN, untracked/unresolvable
+                                                  # references exit 1.
                                                   # Prints each title so a
                                                   # human can eyeball
                                                   # relevance.
@@ -29,6 +31,7 @@ hand-edit to either side that forgets the other fails under --strict.
 from __future__ import annotations
 
 import argparse
+import http.client
 import json
 import os
 import re
@@ -247,6 +250,10 @@ def _ts(value: str):
 ATOM_NS = "{http://www.w3.org/2005/Atom}"
 
 
+def _is_transient_http(code: int) -> bool:
+    return code == 429 or code >= 500
+
+
 def resolve_paper(source: dict, token: str | None) -> tuple[bool, str]:
     """Return (ok, title-or-error) for a kind: paper source.
 
@@ -254,13 +261,25 @@ def resolve_paper(source: dict, token: str | None) -> tuple[bool, str]:
     Only existence and title are checked here — whether the title actually
     matches the pattern's signal is a human judgment call; the checker just
     prints the title for eyeballing.
+
+    Raises RuntimeError / OSError / http.client.HTTPException on network or
+    transient upstream errors (e.g., 429, 5xx, malformed responses) so the
+    caller can WARN instead of failing CI.
     """
     locator = str(source.get("locator", ""))
     scheme, _, value = locator.partition(":")
     scheme, value = scheme.lower(), value.strip()
     if scheme == "arxiv":
-        xml = http_text(f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(value)}", token)
-        entries = ET.fromstring(xml).findall(ATOM_NS + "entry")
+        try:
+            xml = http_text(f"https://export.arxiv.org/api/query?id_list={urllib.parse.quote(value)}", token)
+        except urllib.error.HTTPError as err:
+            if _is_transient_http(err.code):
+                raise RuntimeError(f"arXiv HTTP {err.code}") from err
+            return False, f"arXiv HTTP {err.code}"
+        try:
+            entries = ET.fromstring(xml).findall(ATOM_NS + "entry")
+        except ET.ParseError as err:
+            raise RuntimeError(f"arXiv returned invalid XML: {err}") from err
         if not entries:
             return False, "arXiv returned no entry"
         title = " ".join((entries[0].findtext(ATOM_NS + "title") or "").split())
@@ -271,7 +290,11 @@ def resolve_paper(source: dict, token: str | None) -> tuple[bool, str]:
         try:
             data = http_json(f"https://api.crossref.org/works/{urllib.parse.quote(value)}", token)
         except urllib.error.HTTPError as err:
+            if _is_transient_http(err.code):
+                raise RuntimeError(f"Crossref HTTP {err.code}") from err
             return False, f"Crossref HTTP {err.code}"
+        except json.JSONDecodeError as err:
+            raise RuntimeError(f"Crossref returned invalid JSON: {err}") from err
         titles = data.get("message", {}).get("title") or []
         if not titles:
             return False, "Crossref record has no title"
@@ -288,7 +311,7 @@ def main() -> int:
     ap.add_argument("--strict", action="store_true", help="exit 1 on drift or manifest/pattern mismatch")
     ap.add_argument("--verify-citations", action="store_true",
                     help="resolve every kind: paper source (arXiv export API / Crossref) and require every "
-                         "pattern reference to be tracked; exit 1 on failure")
+                         "pattern reference to be tracked; network failures warn, unresolved/untracked exit 1")
     args = ap.parse_args()
 
     token = os.environ.get("GITHUB_TOKEN")
@@ -328,7 +351,13 @@ def main() -> int:
         if args.verify_citations:
             # Citation-verify mode: papers only, no drift checks.
             if src["kind"] == "paper":
-                ok, title = resolve_paper(src, token)
+                try:
+                    ok, title = resolve_paper(src, token)
+                except (RuntimeError, OSError, http.client.HTTPException) as err:
+                    # Network or transient upstream blips must WARN, not fail CI.
+                    unchecked += 1
+                    print(f"WARN   paper {src['id']}: could not verify ({err})")
+                    continue
                 if ok:
                     print(f'ok     paper {src["id"]}: "{title}"')
                     if src.get("url"):
@@ -359,7 +388,8 @@ def main() -> int:
     papers = sum(1 for s in sources if s["kind"] == "paper")
     checked = sum(1 for s in sources if s.get("pinned") is not None)
     if args.verify_citations:
-        print(f"\ncitations: {len(sources)} sources, {papers} papers checked, {failed} unresolved.")
+        suffix = f", {unchecked} unchecked" if unchecked else ""
+        print(f"\ncitations: {len(sources)} sources, {papers} papers checked, {failed} unresolved{suffix}.")
         return 1 if failed else 0
     print(f"\n{len(sources)} sources, {checked} pinned, {drifted} drifted, "
           f"{failed} manifest errors, {unchecked} unchecked.")
