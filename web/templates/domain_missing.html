@@ -6,7 +6,11 @@
 <div class="blank">
   <h1>{{ domain }}</h1>
 
-  {% if scan_status in ("queued", "running") %}
+  {% if excluded %}
+  <p class="note">opted out</p>
+  <p>{{ domain }} is on aidar's exclusion list and is not scanned or listed. See <a href="/about#opt-out">how opt-out works</a>.</p>
+
+  {% elif scan_status in ("queued", "running") %}
   <p class="note">reading<span class="scanning" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></p>
   <p id="scan-progress">aidar is finding articles in the sitemap or feed. This page updates automatically as soon as the score is ready.</p>
   <script>

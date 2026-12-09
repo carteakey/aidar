@@ -1,0 +1,37 @@
+name: Opt out of aidar
+description: Ask for a domain to be removed from aidar.lol and excluded from future scans.
+title: "Opt-out: <domain>"
+labels: ["opt-out"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        aidar publishes style signals for public web pages. If you run a site and would rather
+        it was not listed or scanned, say so here. No reason is required, and you do not need to
+        prove anything beyond naming the domain. Please do not post personal contact details.
+  - type: input
+    id: domain
+    attributes:
+      label: Domain
+      description: Bare hostname, for example `example.com`. Subdomains are covered too.
+      placeholder: example.com
+    validations:
+      required: true
+  - type: checkboxes
+    id: scope
+    attributes:
+      label: What should happen
+      options:
+        - label: Remove existing scores for this domain from aidar.lol
+        - label: Never scan this domain again (add it to `domain_exclude.txt`)
+  - type: textarea
+    id: notes
+    attributes:
+      label: Anything else (optional)
+    validations:
+      required: false
+  - type: markdown
+    attributes:
+      value: |
+        You can also block aidar yourself with robots.txt, which aidar always checks before
+        fetching a page: `User-agent: aidar` followed by `Disallow: /`.

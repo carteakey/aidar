@@ -10,6 +10,7 @@ import click
 from aidar.cli.main import aidar
 from aidar.cli.track import run_track_domain
 from aidar.core.discovery import DEFAULT_DISCOVERY_TIMEOUT
+from aidar.core.exclusions import load_exclude_set
 from aidar.core.hn import get_hn_trending_domains
 from aidar.output.renderer import console
 
@@ -44,18 +45,7 @@ def _dedupe_keep_order(domains: list[str]) -> list[str]:
 
 def _load_exclude_set(exclude_file: str | None) -> set[str]:
     """Load domain exclusion list from file. Returns normalized set of hostnames."""
-    if not exclude_file:
-        return set()
-    lines = Path(exclude_file).read_text(encoding="utf-8").splitlines()
-    excluded = set()
-    for line in lines:
-        line = line.strip()
-        if line and not line.startswith("#"):
-            # Strip www. prefix for consistency
-            if line.startswith("www."):
-                line = line[4:]
-            excluded.add(line.lower())
-    return excluded
+    return load_exclude_set(exclude_file)
 
 
 def _append_failed_log(path: str, domains: list[str], cycle: int) -> None:

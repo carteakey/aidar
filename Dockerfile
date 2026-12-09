@@ -8,7 +8,7 @@ WORKDIR /app
 COPY pyproject.toml README.md LICENSE ./
 COPY src ./src
 COPY patterns ./patterns
-COPY sources.yaml ./
+COPY sources.yaml domain_exclude.txt ./
 COPY web ./web
 COPY scripts ./scripts
 
