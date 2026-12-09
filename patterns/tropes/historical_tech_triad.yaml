@@ -1,0 +1,20 @@
+id: historical_tech_triad
+version: 1
+name: Historical Tech-Era Triad
+description: >
+  The stock "the web, mobile, social" progression invoked when stacking
+  historical technology analogies. Supersedes the comma-containing term
+  formerly in ai_writing_tropes.yaml (moved, not duplicated).
+category: tropes
+weight: 0.20
+detection_type: regex
+severity: low
+references:
+  - https://tropes.fyi/directory
+params:
+  patterns:
+    - '\bthe\s+web,\s*mobile,\s*social\b'
+
+  per_n_words: 1000
+  threshold_low: 0.3
+  threshold_high: 1.5

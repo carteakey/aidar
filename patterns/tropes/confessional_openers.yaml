@@ -1,0 +1,23 @@
+id: confessional_openers
+version: 1
+name: Confessional Openers
+description: >
+  Performative fourth-wall openers ("And yes, I'm openly", "I'll admit,",
+  "Full disclosure:") that simulate candidness without real specificity.
+  Supersedes the punctuation-bearing False Vulnerability terms formerly in
+  ai_writing_tropes.yaml (moved, not duplicated).
+category: tropes
+weight: 0.20
+detection_type: regex
+severity: low
+references:
+  - https://tropes.fyi/directory
+params:
+  patterns:
+    - '\band\s+yes,?\s+i[''’]m\s+openly\b'
+    - '\bi[''’]ll\s+admit,'
+    - '\bfull\s+disclosure:'
+
+  per_n_words: 1000
+  threshold_low: 0.3
+  threshold_high: 1.5

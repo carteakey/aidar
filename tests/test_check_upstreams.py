@@ -36,6 +36,11 @@ def test_load_manifest_parses_the_real_sources_yaml():
         "listicle_trenchcoat",
         "rhetorical_qa",
         "signposted_conclusion",
+        "em_dash_continuations",
+        "adverb_signposts",
+        "confessional_openers",
+        "formulaic_clause_openers",
+        "historical_tech_triad",
     ]
     assert by_id["declauding"]["derived_patterns"] == [
         "juridical_register",

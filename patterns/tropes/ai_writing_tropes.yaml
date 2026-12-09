@@ -1,5 +1,5 @@
 id: ai_writing_tropes
-version: 4
+version: 5
 name: AI Writing Tropes
 description: >
   Structural, tonal, and compositional patterns that are the strongest signals of
@@ -13,6 +13,10 @@ description: >
   trench-coat and "it's worth noting" terms moved to dedicated patterns
   (rhetorical_qa, unicode_arrows, signposted_conclusion, listicle_trenchcoat,
   self_grading).
+  v5: remaining 14 punctuation-bearing fragment terms moved to dedicated regex
+  patterns (em_dash_continuations, adverb_signposts, confessional_openers,
+  formulaic_clause_openers, historical_tech_triad), bare "—" dropped (covered
+  by em_dash_overuse), and match_mode switched to word_boundary.
 category: tropes
 weight: 0.95
 detection_type: frequency
@@ -25,8 +29,7 @@ params:
     # The single most identified AI writing tell. The "not X — it's Y" reframe
     # and its causal variant "not because X, but because Y". Before LLMs, people
     # simply did not write this way at scale.
-    - "—it's"
-    - "—but"
+    # ("—it's", "—but" moved to em_dash_continuations.yaml in v5.)
     - "not because"
     - "but because"
     - "it's not about"
@@ -48,14 +51,10 @@ params:
 
     # ── Sentence Structure: Filler Transitions ────────────────────────────────
     # Phrases that signal nothing and introduce new points without connecting them.
-    # ("it's worth noting" moved to self_grading.yaml.)
+    # ("it's worth noting" moved to self_grading.yaml; sentence-initial
+    # adverb signposts moved to adverb_signposts.yaml in v5.)
     - "it bears mentioning"
     - "it should be noted that"
-    - "notably,"
-    - "importantly,"
-    - "interestingly,"
-    - "crucially,"
-    - "significantly,"
 
     # ── Sentence Structure: Superficial Analysis Gerunds ──────────────────────
     # Tacking on present-participle phrases to inject shallow analysis that says
@@ -94,9 +93,8 @@ params:
     - "reviewing pull requests"
 
     # ── Formatting: Em-Dash Addiction ─────────────────────────────────────────
-    # Compulsive overuse of em dashes for dramatic pauses and pivot points.
-    # A human writer might use 2–3 per piece; AI uses 20+. Counts raw "—" chars.
-    - "—"
+    # Dropped in v5: covered by em_dash_overuse.yaml (punctuation/), avoiding
+    # double-counting.
 
     # ── Formatting: Unicode Decoration ────────────────────────────────────────
     # Moved to unicode_arrows.yaml (v4): the dedicated regex counts all arrow
@@ -131,7 +129,7 @@ params:
     # of wonderful things that will happen if the reader agrees with the premise.
     - "imagine a world where"
     - "imagine a future where"
-    - "in that world,"
+    # ("in that world," moved to formulaic_clause_openers.yaml in v5.)
     - "imagine if every"
     - "picture a world"
     - "picture a future"
@@ -140,13 +138,12 @@ params:
     # Simulated self-awareness that reads as performative. Pretends to break the
     # fourth wall to create a false sense of authenticity. Real vulnerability is
     # specific and uncomfortable; AI vulnerability is polished and risk-free.
-    - "and yes, i'm openly"
+    # ("and yes, i'm openly", "i'll admit,", "full disclosure:" moved to
+    # confessional_openers.yaml in v5.)
     - "since we're being honest"
     - "this is not a rant"
     - "i'll be honest with you"
     - "i should be transparent"
-    - "i'll admit,"
-    - "full disclosure:"
 
     # ── Tone: "The Truth Is Simple" ───────────────────────────────────────────
     # Asserting that something is obvious or clear instead of actually proving it.
@@ -235,15 +232,15 @@ params:
     - "despite the challenges"
     - "despite facing"
     - "despite its limitations"
-    - "despite all this,"
-    - "despite everything,"
+    # ("despite all this,", "despite everything," moved to
+    # formulaic_clause_openers.yaml in v5.)
     - "despite the obstacles"
 
     # ── Composition: Historical Analogy Stacking ──────────────────────────────
     # Especially common in technical writing: rapid-fire listing of historical
     # companies or tech revolutions to build false authority.
     - "every major technological shift"
-    - "the web, mobile, social"
+    # ("the web, mobile, social" moved to historical_tech_triad.yaml in v5.)
     - "just as amazon"
     - "just as apple"
     - "just as google"
@@ -282,7 +279,7 @@ params:
     - "as i mentioned earlier"
     - "as discussed above"
 
-  match_mode: contains
+  match_mode: word_boundary
   per_n_words: 1000
   threshold_low: 1.0
   threshold_high: 12.0
