@@ -29,6 +29,15 @@ The sections between the GENERATED markers are refreshed by
 
 Source: [`patterns/_weights.yaml`](../patterns/_weights.yaml)
 
+## Aggregation
+
+| Setting | Value | Notes |
+|---|---|---|
+| `aggregation` | `mean` | Category score combiner (`mean`, `noisy_or`, `mean_plus_cluster`) |
+| `cluster.firing_threshold` | `0.3` | Used only when `aggregation` is `mean_plus_cluster` |
+| `cluster.scale` | `0.15` | Used only when `aggregation` is `mean_plus_cluster` |
+| `cluster.k` | `3` | Used only when `aggregation` is `mean_plus_cluster` |
+
 ## Aggregate Labels
 
 | Label | Aggregate score |
@@ -101,4 +110,30 @@ Add one row per pattern change.
 | Date | Pattern ID | Change | Why | Evidence Sample(s) | Expected Impact | Done By |
 |---|---|---|---|---|---|---|
 | 2026-03-08 | `llm_reference_artifacts` | Added pattern (v1) | Capture high-precision LLM artifact tokens | Wikipedia AI-sign indicators | Increase precision on copy/paste AI output | codex |
+| 2026-11-10 | `unicode_arrows` | Added pattern (v1) | Arrow glyphs in prose; supersedes Unicode Decoration terms (`tropes.fyi` notes Claude's `->` arrow habit; weight 0.60) (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate, 0.04 vs 0.48 per 1k words, AUC 0.60 (`0d6823d`) | not recorded (sanity check only; tropes AUC 0.78 -> 0.81 overall) (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `compulsive_counting` | Added pattern (v1) | Announced list counts (`for two reasons`) from `tropes.fyi` candidates (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate, AUC 0.53 (`0d6823d`) | not recorded (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `listicle_trenchcoat` | Added pattern (v1) | Paragraph-initial ordinals (`The first ...`); supersedes fixed noun-pair terms (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate, AUC 0.57, superset on AI docs (`0d6823d`) | Higher precision (AI doc firing only mid-sentence no longer fires) (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `rhetorical_qa` | Added pattern (v1) | `The X? A Y.` self-answered question; supersedes bare `the result?` terms (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate, AUC 0.55 (`0d6823d`) | Higher precision (human doc with bare `the result?` no longer fires) (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `signposted_conclusion` | Added pattern (v1) | Conclusion signposts moved out of `ai_writing_tropes` and `filler_openers` (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate, AUC 0.55 (`0d6823d`) | not recorded (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `juridical_register` | Added pattern (v1) | Port of `declauding` linter category; weight 0.20 to avoid diluting tropes mean (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate; 0.35 weight cost -0.02 AUC vs ~0.00 at 0.20 (`0d6823d`) | not recorded (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `verification_provenance` | Added pattern (v1) | Port of `declauding` linter category; weight 0.20 to avoid diluting tropes mean (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate; declauding batch weight tuning 0.35 -> 0.20 (`0d6823d`) | not recorded (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `self_grading` | Added pattern (v1) | Port of `declauding` linter category (supersedes `it's worth noting` term); weight 0.20 (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate, AUC 0.53 (`0d6823d`) | not recorded (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `spec_ese` | Added pattern (v1) | Port of `declauding` linter category; weight 0.20 to avoid diluting tropes mean (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate; declauding batch weight tuning 0.35 -> 0.20 (`0d6823d`) | not recorded (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `aphoristic_closer` | Added pattern (v1) | Port of `declauding` linter category; weight 0.20 to avoid diluting tropes mean (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate; declauding batch weight tuning 0.35 -> 0.20 (`0d6823d`) | not recorded (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `retroactive_significance` | Added pattern (v1) | Port of `declauding` linter category; weight 0.20 to avoid diluting tropes mean (`0d6823d`) | 54-doc labelled corpus: 0% human fire rate; declauding batch weight tuning 0.35 -> 0.20 (`0d6823d`) | not recorded (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `ai_writing_tropes` | Version bump `v3 -> v4` | Removed terms moved to dedicated T5 patterns (`unicode_arrows`, `listicle_trenchcoat`, `rhetorical_qa`, `signposted_conclusion`, `self_grading`) (`0d6823d`) | 54-doc labelled corpus: tropes AUC 0.78 -> 0.81, `LIKELY HUMAN` 30/34 -> 33/34 (`0d6823d`) | Avoid duplicated scoring with dedicated T5 patterns (`0d6823d`) | `0d6823d` |
+| 2026-11-10 | `negative_parallelism_plain` | Added pattern (v1) | Split plain within-sentence `not X, but Y` contrast from staged `negative_parallelism` per `humanizer` v4.0.0; weight 0.30, thresholds 2.0/8.0 (`f3a4774`) | Corpus sanity: fires on 1/34 human docs, 0 AI docs (`f3a4774`) | Ordinary legitimate contrasts score zero; only saturation scores (`f3a4774`) | `f3a4774` |
+| 2026-11-10 | `negative_parallelism` | Version bump `v1 -> v2` | Kept staged contrast forms and added cross-sentence subject-reprise regex using `declauding` v0.14.0 negation-first nouns (`f3a4774`) | Corpus sanity: `negative_parallelism` AUC 0.5243 -> 0.5412 (`f3a4774`) | Focus high weight (0.90) on staged reframe (`f3a4774`) | `f3a4774` |
+| 2026-11-10 | `sentence_burstiness` | Version bump `v1 -> v2` | Switched `_split_sentences` to prose-only (exclude markdown headings, bullets, ordered items, table rows) (`0ec2453`) | Author corpus: `setup-obsidian-sync` 13/23 units swallowed, `vault-76` 19/50, `remoting-into-wsl2` 16/28; AUC 0.3978 -> 0.5941 (`0ec2453`) | Measures prose rhythm instead of scaffolding; fixes inverted AUC (`0ec2453`) | `0ec2453` |
+| 2026-11-10 | `question_avoidance` | Version bump `v1 -> v2` | Shares prose-only `_split_sentences`; excludes questions inside bullets/headings/tables (`0ec2453`) | Corpus sanity: AUC 0.6441 -> 0.5963 (`0ec2453`) | Measures prose questions only (`0ec2453`) | `0ec2453` |
+| 2026-11-10 | `hedging_phrases` | Version bump `v2 -> v3` | Removed 15 plain emphatic markers per `humanizer` v4.0.0 & `declauding` v0.14.0; kept 18 RLHF service-frame phrases; set `match_mode: word_boundary` (`3a2ebdd`) | 5 removed terms fired on human posts (`absolutely` 3, `genuinely` 5, `honestly` 2); AUC 0.436 -> 0.525 (`3a2ebdd`) | Fixes inverted AUC; stops penalizing ordinary human hedges (`3a2ebdd`) | `3a2ebdd` |
+| 2026-11-10 | `transition_overload` | Version bump `v1 -> v2` | Cut terms to `Additionally`, `Consequently`, `Notably` per Wikipedia rev 1384930421; weight 0.70 -> 0.35; set `match_mode: word_boundary` (`3a2ebdd`) | 20 removed connectives fired on 17.6% of human docs, 0 AI docs; AUC 0.375 -> 0.525 (`3a2ebdd`) | Fixes inverted AUC (`3a2ebdd`) | `3a2ebdd` |
+| 2026-11-10 | `ai_idioms` | Version bump `v1 -> v2` | Kept only terms corroborated by Wikipedia, `humanizer` s12, or `declauding`; folded `realm`/`foster`; set `match_mode: word_boundary` (`3a2ebdd`; citation repaired `4e34aaa`) | Corpus sanity: AUC 0.4272 -> 0.4941 (`3a2ebdd`) | Reduces false positives on uncorroborated idioms (`3a2ebdd`) | `3a2ebdd` |
+| 2026-11-10 | `filler_openers` | Version bump `v1 -> v2 -> v3` | Removed conclusion signposts moved to `signposted_conclusion` (`0d6823d`); set `match_mode: word_boundary` (`3a2ebdd`) | not recorded per-pattern (post-change aggregate AUC 0.7507 -> 0.7941) (`3a2ebdd`) | Avoids duplicate scoring and substring false positives while matching punctuation-adjacent openers (`0d6823d`, `3a2ebdd`) | `0d6823d`, `3a2ebdd` |
+| 2026-11-10 | `second_person_address` | Version bump `v2 -> v3` | Set `match_mode: word_boundary` (`3a2ebdd`; bad HN citation removed `4e34aaa`) | not recorded (`3a2ebdd`) | Whole-word matching for frequency terms (`3a2ebdd`) | `3a2ebdd` |
+| 2026-11-10 | `notability_media_overattribution` | Version bump `v1 -> v2` | Set `match_mode: word_boundary` (`3a2ebdd`) | not recorded (`3a2ebdd`) | Whole-word matching for frequency terms (`3a2ebdd`) | `3a2ebdd` |
+| 2026-11-10 | `challenges_future_template` | Version bump `v1 -> v2` | Set `match_mode: word_boundary` (`3a2ebdd`) | not recorded (`3a2ebdd`) | Whole-word matching for frequency terms (`3a2ebdd`) | `3a2ebdd` |
+| 2026-11-10 | `ai_word_choice_tropes` | Version bump `v2 -> v3` | Dropped `certainly,`/`certainly.` fragment terms (plain hedge); set `match_mode: word_boundary` (`3a2ebdd`) | not recorded (`3a2ebdd`) | Allows whole-word matching without punctuation-fragment mismatches (`3a2ebdd`) | `3a2ebdd` |
+| 2026-11-10 | `rare_word_density` | Version bump `v1 -> v2` | Changed `match_mode: exact` -> `word_boundary` alias (`3a2ebdd`) | not recorded (`3a2ebdd`) | Consistent explicit `word_boundary` config (`3a2ebdd`) | `3a2ebdd` |
+| 2026-11-10 | `formal_register` | Version bump `v1 -> v2` | Changed `match_mode: exact` -> `word_boundary` alias (`3a2ebdd`) | not recorded (`3a2ebdd`) | Consistent explicit `word_boundary` config (`3a2ebdd`) | `3a2ebdd` |
 
