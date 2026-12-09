@@ -1,7 +1,7 @@
 from __future__ import annotations
 
 from dataclasses import dataclass, field
-from datetime import datetime
+from datetime import UTC, datetime
 
 
 @dataclass
@@ -48,9 +48,10 @@ class AggregateResult:
     score_vector: ScoreVector
     aggregate_score: int
     label: str
-    scanned_at: datetime = field(default_factory=datetime.utcnow)
-    published_date: str | None = None   # ISO date from article metadata e.g. "2024-03-15"
+    scanned_at: datetime = field(default_factory=lambda: datetime.now(UTC))
+    published_date: str | None = None  # ISO date from article metadata e.g. "2024-03-15"
     title: str | None = None
+    source_url: str | None = None  # Original URL when fetched through an archive/snapshot
     excluded_quote_words: int = 0
     model_match: dict[str, float] | None = None
 
@@ -59,6 +60,9 @@ class AggregateResult:
             "url": self.url,
             "file_path": self.file_path,
             "word_count": self.word_count,
+            "published_date": self.published_date,
+            "title": self.title,
+            "source_url": self.source_url,
             "excluded_quote_words": self.excluded_quote_words,
             "aggregate_score": self.aggregate_score,
             "label": self.label,

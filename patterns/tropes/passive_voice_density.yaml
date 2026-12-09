@@ -1,0 +1,23 @@
+id: passive_voice_density
+version: 2
+name: Passive-Voice Density
+description: >
+  A dependency-free estimate of passive constructions per sentence. Passive
+  voice is common in legitimate technical and formal prose, so this remains a
+  low-severity contextual signal.
+category: tropes
+# Weight 0 since 2026-12-06: measured and shown, but not scored. On six real
+# sites it fired as hard on hand-written personal blogs as on marketing copy,
+# so it raised every score without separating them. Re-weight from benchmark
+# results (github.com/carteakey/aidar/issues/2).
+weight: 0.0
+detection_type: linguistic
+severity: low
+references:
+  - https://arxiv.org/abs/2410.16107
+params:
+  metric: passive_voice_rate
+  per_n_sentences: 100
+  threshold_low: 2.0
+  threshold_high: 15.0
+

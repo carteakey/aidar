@@ -1,6 +1,6 @@
 from __future__ import annotations
 
-import importlib.util
+import asyncio
 import json
 from datetime import UTC, datetime
 from pathlib import Path
@@ -10,32 +10,148 @@ import pytest
 pytest.importorskip("fastapi")
 from fastapi.testclient import TestClient
 
+from aidar.core.discovery import DiscoveryResult
+from aidar.core.fetcher import FetchResult
 from aidar.db.database import get_connection
+from aidar.models.config import AppConfig, WeightConfig
+from web import main as web_main
 
-REPO = Path(__file__).resolve().parents[1]
-_spec = importlib.util.spec_from_file_location("web_main", REPO / "web" / "main.py")
-assert _spec is not None and _spec.loader is not None
-web_main = importlib.util.module_from_spec(_spec)
-_spec.loader.exec_module(web_main)
+
+def test_domain_share_link_uses_public_site_url() -> None:
+    template = Path("web/templates/domain.html").read_text()
+
+    assert "https%3A%2F%2Faidar.lol%2Fdomain%2F" in template
+    assert "airdar.lol" not in template
+
+
+def test_normalize_submitted_domain_keeps_host_intact() -> None:
+    assert web_main._normalize_submitted_domain("https://theverge.com") == "theverge.com"
+    assert web_main._normalize_submitted_domain("http://huggingface.co") == "huggingface.co"
+    assert web_main._normalize_submitted_domain("example.com/path") == "example.com"
+
+
+def test_web_background_scan_passes_raw_html(monkeypatch, tmp_path) -> None:
+    seen: dict[str, str | None] = {}
+
+    class FakeAnalyzer:
+        def run(self, text: str, word_count: int, raw_html: str | None = None):
+            seen["raw_html"] = raw_html
+            from aidar.models.result import ScoreVector
+
+            return ScoreVector()
+
+    config = AppConfig(patterns_dir=str(tmp_path), weights=WeightConfig())
+    monkeypatch.setattr(web_main, "_get_analyzer", lambda: (FakeAnalyzer(), config))
+    monkeypatch.setattr(web_main, "get_conn", lambda: object())
+    monkeypatch.setattr("aidar.db.queries.url_already_scanned", lambda conn, url: False)
+    monkeypatch.setattr("aidar.db.queries.store_result", lambda conn, result: None)
+
+    async def fake_fetch_url_async(url: str, client: object) -> FetchResult:
+        return FetchResult(
+            text="hello world " * 150,
+            word_count=300,
+            raw_html="<html><strong>Example</strong></html>",
+        )
+
+    monkeypatch.setattr("aidar.core.fetcher.fetch_url_async", fake_fetch_url_async)
+    monkeypatch.setattr(
+        "aidar.core.discovery.discover_urls",
+        lambda *args, **kwargs: DiscoveryResult(
+            target="example.com",
+            base_url="https://example.com",
+            path_prefix="",
+            urls=["https://example.com/post"],
+            source="sitemap",
+        ),
+    )
+
+    web_main._scan_status.clear()
+    web_main._scan_summaries.clear()
+    asyncio.run(web_main._run_domain_scan("example.com", limit=1))
+
+    assert seen["raw_html"] == "<html><strong>Example</strong></html>"
+    assert web_main._scan_summaries["example.com"]["saved"] == 1
+
+
+def test_read_only_mode_rejects_mutations(monkeypatch) -> None:
+    monkeypatch.setenv("AIDAR_READ_ONLY", "true")
+    assert web_main._read_only() is True
+
+    async def run() -> None:
+        with pytest.raises(web_main.HTTPException) as exc:
+            await web_main.submit_site(object(), object())
+        assert exc.value.status_code == 403
+        with pytest.raises(web_main.HTTPException) as delete_exc:
+            await web_main.admin_delete_domain(object())
+        assert delete_exc.value.status_code == 403
+
+    asyncio.run(run())
+
+
+def test_score_band_matches_label_thresholds() -> None:
+    # Colour bands must agree with the scorer's labels (0-15 human, 30+ AI).
+    assert web_main.score_band(0) == "human"
+    assert web_main.score_band(15) == "human"
+    assert web_main.score_band(16) == "mixed"
+    assert web_main.score_band(29) == "mixed"
+    assert web_main.score_band(30) == "ai"
+    assert web_main.score_band(None) == "human"
+    assert web_main.norm_band(0.2) == "human"
+    assert web_main.norm_band(0.5) == "mixed"
+    assert web_main.norm_band(0.9) == "ai"
+
+
+def test_trend_chart_geometry_and_drift() -> None:
+    trend = [
+        {"published_date": f"2026-0{m}-01", "score": s, "url": f"https://x.test/{m}", "title": "t"}
+        for m, s in zip(range(1, 9), [5, 6, 5, 7, 20, 22, 25, 24], strict=True)
+    ]
+    chart = web_main._trend_chart(trend)
+    assert chart is not None
+    assert chart["count"] == 8
+    assert chart["first"] == "2026-01" and chart["last"] == "2026-08"
+    assert chart["drift"] > 10  # newer half scores higher
+    assert chart["ai_y"] < chart["human_y"]  # 30 sits above 15 on screen
+    assert web_main._trend_chart(trend[:1]) is None
+
+
+def test_sources_manifest_loads_and_links_patterns() -> None:
+    sources = web_main.load_sources()
+    ids = {s["id"] for s in sources}
+    assert "wikipedia-signs-of-ai-writing" in ids
+    assert any(s["id"] == "tropes-fyi" for s in web_main._pattern_sources("tricolon_abuse"))
+
+
+def test_pages_render_on_empty_database(monkeypatch, tmp_path) -> None:
+    monkeypatch.setattr(web_main, "DB_PATH", str(tmp_path / "empty.db"))
+    client = TestClient(web_main.app)
+    for path in ["/", "/patterns", "/patterns/em_dash_overuse", "/sources", "/about", "/healthz"]:
+        response = client.get(path)
+        assert response.status_code == 200, path
+    assert client.get("/domain/never-read.example").status_code == 404
+    assert client.get("/patterns/no_such_pattern").status_code == 404
+    empty = client.post("/submit", data={"domain": "  "})
+    assert empty.status_code == 400
+    assert "Enter a domain" in empty.text
 
 
 @pytest.fixture()
-def client(tmp_path, monkeypatch):
+def populated_client(tmp_path, monkeypatch):
     db_path = tmp_path / "test_aidar.db"
     conn = get_connection(db_path)
     conn.execute(
         """
         INSERT INTO scans
             (url, domain, file_path, word_count, score, label, score_json,
-             scanned_at, published_date, title)
-        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?)
+             scanned_at, published_date, title, excluded_quote_words)
+        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
         """,
         (
             "https://example.com/post-1",
             "example.com",
             450,
             42,
-            "UNCERTAIN",
+            "LIKELY AI",
             json.dumps(
                 {
                     "phrases": 0.3,
@@ -49,6 +165,7 @@ def client(tmp_path, monkeypatch):
             datetime(2026, 3, 13, 17, 0, 0, tzinfo=UTC).isoformat(),
             "2026-03-10",
             "Test Post",
+            37,
         ),
     )
     scan_id = conn.execute("SELECT id FROM scans").fetchone()[0]
@@ -58,7 +175,7 @@ def client(tmp_path, monkeypatch):
             (scan_id, pattern_id, category, raw_value, norm_score, pattern_version, pattern_hash)
         VALUES (?, ?, ?, ?, ?, ?, ?)
         """,
-        (scan_id, "em_dash_overuse", "punctuation", 5.0, 0.5, "1.0.0", "abc123"),
+        (scan_id, "em_dash_overuse", "punctuation", 5.0, 0.5, 1, "abc123"),
     )
     conn.commit()
     conn.close()
@@ -67,45 +184,24 @@ def client(tmp_path, monkeypatch):
     return TestClient(web_main.app)
 
 
-def test_index_renders(client):
-    r = client.get("/")
-    assert r.status_code == 200
-    assert "example.com" in r.text
+def test_populated_routes_render(populated_client):
+    r_index = populated_client.get("/")
+    assert r_index.status_code == 200
+    assert "example.com" in r_index.text
 
+    r_domain = populated_client.get("/domain/example.com")
+    assert r_domain.status_code == 200
+    assert "example.com" in r_domain.text
+    assert "42" in r_domain.text
+    assert "37" in r_domain.text
 
-def test_about_renders(client):
-    r = client.get("/about")
-    assert r.status_code == 200
-    assert "aidar.lol" in r.text
-
-
-def test_patterns_renders(client):
-    r = client.get("/patterns")
-    assert r.status_code == 200
-    assert "em_dash_overuse" in r.text
-
-
-def test_domain_page_renders(client):
-    r = client.get("/domain/example.com")
-    assert r.status_code == 200
-    assert "example.com" in r.text
-    assert "42" in r.text
-
-
-def test_domain_missing_renders_404(client):
-    r = client.get("/domain/not-scanned.example")
-    assert r.status_code == 404
-    assert "not-scanned.example" in r.text
-
-
-def test_submit_empty_domain_renders_error(client):
-    r = client.post("/submit", data={"domain": ""})
-    assert r.status_code == 200
-    assert "Enter a domain." in r.text
-
-
-def test_api_and_media_routes(client):
-    assert client.get("/api/leaderboard").status_code == 200
-    assert client.get("/api/domain/example.com").status_code == 200
-    assert client.get("/badge/example.com").status_code == 200
-    assert client.get("/og/example.com").status_code == 200
+    assert populated_client.get("/patterns").status_code == 200
+    assert populated_client.get("/patterns/em_dash_overuse").status_code == 200
+    assert populated_client.get("/sources").status_code == 200
+    assert populated_client.get("/about").status_code == 200
+    assert populated_client.get("/api/leaderboard").status_code == 200
+    assert populated_client.get("/api/domain/example.com").status_code == 200
+    assert populated_client.get("/api/docs").status_code == 200
+    assert populated_client.get("/feed.xml").status_code == 200
+    assert populated_client.get("/badge/example.com").status_code == 200
+    assert populated_client.get("/og/example.com").status_code == 200

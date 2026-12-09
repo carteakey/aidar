@@ -1,89 +1,48 @@
 {% extends "base.html" %}
-{% block title %}patterns — aidar.lol{% endblock %}
+{% block title %}Patterns — aidar.lol{% endblock %}
 
 {% block content %}
 
-<div class="section-header">
-  <span class="section-title">signal patterns</span>
-  <span class="c-dim" style="font-size:0.75rem">avg normalized score across all scanned pages &darr;</span>
-</div>
+<h1>What aidar looks for</h1>
+<p class="lede">
+  {{ pattern_count }} habits of AI-era writing, in six families. Each one is a YAML file anyone can read and change.
+  {% if has_observations %}Strength is the average across every page read, from 0 (never seen) to 1 (everywhere).{% else %}No pages have been read yet, so there are no strengths to show.{% endif %}
+</p>
 
-{% if patterns %}
-<table class="data-table pattern-row">
-  <thead>
-    <tr>
-      <th>pattern</th>
-      <th>category</th>
-      <th>type</th>
-      <th>avg score</th>
-      <th>occurrences</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for p in patterns %}
-    {% set s = p.avg_score %}
-    {% if s >= 0.65 %}{% set sc = "c-red" %}{% set bc = "#f87171" %}
-    {% elif s >= 0.35 %}{% set sc = "c-yellow" %}{% set bc = "#facc15" %}
-    {% else %}{% set sc = "c-green" %}{% set bc = "#4ade80" %}{% endif %}
-    {% set meta = catalog.get(p.pattern_id, {}) %}
-    <tr title="{{ meta.get('description', '') }}">
-      <td>
-        <span>{{ p.pattern_id }}</span>
-        {% if meta.get('description') %}
-        <div class="c-dim" style="font-size:0.72rem;margin-top:2px">{{ meta.description }}</div>
+{% for group in groups %}
+<section class="pattern-group">
+  <h2 id="{{ group.name }}">{{ group.name }} <span>{{ CATEGORY_BLURB.get(group.name, '') }}</span></h2>
+  <div class="table-wrap">
+  <table class="ledger">
+    <thead>
+      <tr>
+        <th scope="col">pattern</th>
+        <th scope="col" class="hide-sm">how it's measured</th>
+        <th scope="col">weight</th>
+        {% if has_observations %}<th scope="col" class="num">strength</th><th scope="col" class="num hide-sm">seen on</th>{% endif %}
+      </tr>
+    </thead>
+    <tbody>
+      {% for p in group.patterns %}
+      <tr>
+        <td>
+          <a class="pattern-name" href="/patterns/{{ p.id }}">{{ p.name }}</a>
+          <span class="pattern-desc">{{ p.description | truncate(140) }}</span>
+        </td>
+        <td class="quiet small hide-sm">{{ p.detection_type | replace('_', ' ') }}</td>
+        <td><span class="sev {{ p.severity }}">{{ p.severity }}</span></td>
+        {% if has_observations %}
+        <td class="num">{% if p.avg_score is not none %}<span class="band-{{ p.avg_score | nband }}">{{ "%.2f"|format(p.avg_score) }}</span>{% else %}<span class="quiet">—</span>{% endif %}</td>
+        <td class="num quiet hide-sm">{{ "{:,}".format(p.occurrences) if p.occurrences else '—' }}</td>
         {% endif %}
-      </td>
-      <td class="c-dim">{{ p.category }}</td>
-      <td class="c-dim" style="font-size:0.75rem">{{ meta.get('detection_type', '') }}</td>
-      <td>
-        <div class="score-bar-wrap">
-          <div class="score-bar">
-            <div class="score-bar-fill" style="width:{{ (s * 100)|int }}%; background:{{ bc }};"></div>
-          </div>
-          <span class="{{ sc }}">{{ "%.2f"|format(s) }}</span>
-        </div>
-      </td>
-      <td class="c-dim">{{ p.occurrences }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+  </div>
+</section>
+{% endfor %}
 
-{% else %}
-{# No DB data yet — show the full catalog from loaded patterns #}
-<div style="margin-bottom:0.5rem" class="c-dim" style="font-size:0.8rem">pattern catalog (no scan data yet)</div>
-{% if catalog %}
-<table class="data-table pattern-row">
-  <thead>
-    <tr>
-      <th>pattern</th>
-      <th>category</th>
-      <th>type</th>
-      <th>version</th>
-    </tr>
-  </thead>
-  <tbody>
-    {% for pid, meta in catalog.items() | sort %}
-    <tr>
-      <td>
-        <span>{{ pid }}</span>
-        {% if meta.get('description') %}
-        <div class="c-dim" style="font-size:0.72rem;margin-top:2px">{{ meta.description }}</div>
-        {% endif %}
-      </td>
-      <td class="c-dim">{{ meta.category }}</td>
-      <td class="c-dim" style="font-size:0.75rem">{{ meta.detection_type }}</td>
-      <td class="c-dim">v{{ meta.version }}</td>
-    </tr>
-    {% endfor %}
-  </tbody>
-</table>
-{% else %}
-<div class="empty">
-  <div class="empty-big">( no pattern data yet )</div>
-  <div>patterns are scored once pages are scanned with <code>--save</code></div>
-</div>
-{% endif %}
-{% endif %}
+<p class="note">want to add one? it's a YAML file. PRs welcome.</p>
 
 {% endblock %}

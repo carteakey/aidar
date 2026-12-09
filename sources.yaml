@@ -102,6 +102,10 @@ sources:
       - ai_section_headers
       - ai_idioms
       - transition_overload
+      - exclamation_rate
+      - local_repetition
+      - paragraph_duplication
+      - list_intro_phrases
 
   - id: marginalia-hn-em-dash
     name: New accounts on Hacker News ten times more likely to use em-dashes (marginalia.nu)
@@ -127,7 +131,11 @@ sources:
     url: https://arxiv.org/abs/2410.16107
     pinned: null
     license: All rights reserved (citation only)
-    derived_patterns: []
+    derived_patterns:
+      - first_person_sparsity
+      - passive_voice_density
+      - named_entity_sparsity
+      - vocabulary_mismatch
 
   - id: arxiv-compressed-syntax
     name: Why is AI-generated language so hard to understand? (cited by declauding)

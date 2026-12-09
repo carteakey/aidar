@@ -160,19 +160,20 @@ def test_incremental_exclude_skips_scanned_urls_before_limit(
         lambda **kwargs: real_client(transport=transport, follow_redirects=True),
     )
 
+    from aidar.core.ingestion import ScanOutcome
+
     scanned_batch: list[str] = []
 
-    async def fake_scan_one(url, analyzer, config, client, semaphore, delay, progress, task):
-        scanned_batch.append(url)
-        progress.advance(task)
-        return _make_dummy_result(url)
+    async def fake_scan_urls(urls, analyzer, config, **kwargs):
+        scanned_batch.extend(urls)
+        return [ScanOutcome(url=u, result=_make_dummy_result(u)) for u in urls]
 
-    monkeypatch.setattr("aidar.cli.track._scan_one", fake_scan_one)
+    monkeypatch.setattr("aidar.cli.track.scan_urls", fake_scan_urls)
 
     runner = CliRunner()
     res1 = runner.invoke(
         aidar,
-        ["track", "example.com/blog", "--limit", "40", "--db", str(db_file)],
+        ["track", "example.com/blog", "--limit", "40", "--no-rescan-stale", "--db", str(db_file)],
     )
     assert res1.exit_code == 0, res1.output
     assert scanned_batch == all_urls[40:80]
@@ -181,7 +182,7 @@ def test_incremental_exclude_skips_scanned_urls_before_limit(
     scanned_batch.clear()
     res2 = runner.invoke(
         aidar,
-        ["track", "example.com/blog", "--limit", "40", "--db", str(db_file)],
+        ["track", "example.com/blog", "--limit", "40", "--no-rescan-stale", "--db", str(db_file)],
     )
     assert res2.exit_code == 0, res2.output
     assert scanned_batch == []
@@ -428,13 +429,15 @@ def test_cli_track_timeout_rss_fallback_and_path_scope(
         lambda **kwargs: real_client(transport=transport, follow_redirects=True),
     )
 
+    from aidar.core.ingestion import ScanOutcome
+
     scanned_urls: list[str] = []
 
-    async def fake_scan_one(url, analyzer, config, client, semaphore, delay, progress, task):
-        scanned_urls.append(url)
-        progress.advance(task)
+    async def fake_scan_urls(urls, analyzer, config, **kwargs):
+        scanned_urls.extend(urls)
+        return [ScanOutcome(url=u) for u in urls]
 
-    monkeypatch.setattr("aidar.cli.track._scan_one", fake_scan_one)
+    monkeypatch.setattr("aidar.cli.track.scan_urls", fake_scan_urls)
 
     db_file = tmp_path / "test.db"
     runner = CliRunner()

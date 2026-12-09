@@ -1,103 +1,111 @@
 {% extends "base.html" %}
-{% block title %}aidar.lol — leaderboard{% endblock %}
+{% block title %}aidar.lol — is the internet writing itself yet?{% endblock %}
+{% block body_class %}home{% endblock %}
 
 {% block content %}
 
-<form action="/submit" method="POST" style="display:flex; gap:0.5rem; margin-bottom:2rem; max-width:480px;">
-  <input
-    type="text"
-    name="domain"
-    placeholder="example.com"
-    value="{{ q }}"
-    style="flex:1; background:var(--bg2); border:1px solid var(--border); color:var(--fg); padding:0.5rem 0.75rem; font-family:var(--mono); font-size:0.875rem; outline:none;"
-  >
-  <button type="submit"
-    style="background:var(--bg3); border:1px solid var(--border); color:var(--fg); padding:0.5rem 1rem; font-family:var(--mono); font-size:0.875rem; cursor:pointer;">
-    look up →
-  </button>
+<form class="lookup" action="/submit" method="POST">
+  <h1 class="lookup-line">
+    <label for="domain">Is</label>
+    <input id="domain" type="text" name="domain" placeholder="example.com" value="{{ q }}"
+           autocomplete="off" autocapitalize="off" spellcheck="false" required
+           aria-describedby="lookup-help">
+    written by a person?
+  </h1>
+  <div class="lookup-actions">
+    <button class="btn" type="submit">{% if read_only %}Look up site{% else %}Read this site{% endif %}</button>
+    <span id="lookup-help" class="quiet small">
+      {% if read_only %}Shows sites already read.{% else %}Reads up to 200 articles from its sitemap or feed. Takes a minute or two.{% endif %}
+    </span>
+  </div>
+  {% if submit_error %}<p class="form-error" role="alert">{{ submit_error }}</p>{% endif %}
 </form>
-{% if submit_error %}
-<div style="color:var(--red); font-size:0.8rem; margin-top:-1.5rem; margin-bottom:1.5rem;">{{ submit_error }}</div>
-{% endif %}
+
+<p class="note r" aria-hidden="true">try your own blog first ↑</p>
+
+<div class="specimen">
+  <p class="specimen-cap">What aidar marks, on a paragraph it would score highly:</p>
+  <p>
+    In today&rsquo;s fast-paced digital landscape, it&rsquo;s worth noting that
+    <mark class="tell">we must delve into<sup>1</sup></mark> the rich tapestry of online writing
+    <mark class="tell">&mdash; and it&rsquo;s not just a trend, it&rsquo;s a shift<sup>2</sup></mark>.
+    The result is <mark class="tell">clearer, faster, and more human<sup>3</sup></mark>.
+    <mark class="tell">Ultimately, the key takeaway is simple<sup>4</sup></mark>.
+  </p>
+</div>
+<ol class="note" aria-label="Editor's notes on the specimen">
+  <li>1 nobody delves</li>
+  <li>2 em dash + "not X, it's Y"</li>
+  <li>3 rule of three</li>
+  <li>4 signposted conclusion</li>
+</ol>
 
 {% if stats and stats.total_scans %}
-<div class="stats-bar">
-  <div class="stat-item">
-    <span class="stat-value">{{ stats.total_scans or 0 }}</span>
-    <span class="stat-label">pages scanned</span>
-  </div>
-  <div class="stat-item">
-    <span class="stat-value">{{ stats.total_domains or 0 }}</span>
-    <span class="stat-label">domains tracked</span>
-  </div>
-  <div class="stat-item">
-    <span class="stat-value {% if stats.avg_score and stats.avg_score >= 65 %}c-red{% elif stats.avg_score and stats.avg_score >= 35 %}c-yellow{% else %}c-green{% endif %}">
-      {{ stats.avg_score or '—' }}
-    </span>
-    <span class="stat-label">avg stylistic index</span>
-  </div>
-  <div class="stat-item">
-    <span class="stat-value c-red">{{ stats.likely_ai or 0 }}</span>
-    <span class="stat-label">high index pages</span>
-  </div>
-  <div class="stat-item">
-    <span class="stat-value c-green">{{ stats.likely_human or 0 }}</span>
-    <span class="stat-label">low index pages</span>
-  </div>
-</div>
+<p class="corpus-line">
+  So far aidar has read <strong>{{ "{:,}".format(stats.total_scans) }}</strong> pages from
+  <strong>{{ "{:,}".format(stats.total_domains or 0) }}</strong> sites.
+  <span class="band-ai">{{ "{:,}".format(stats.likely_ai or 0) }}</span> scored likely AI,
+  <span class="band-human">{{ "{:,}".format(stats.likely_human or 0) }}</span> likely human.
+  The average page scores <strong class="band-{{ stats.avg_score | band }}">{{ stats.avg_score or 0 }}</strong> out of 100.
+</p>
 {% endif %}
 
 {% if leaderboard %}
-<div class="section-header">
-  <span class="section-title">domain leaderboard</span>
-  <span class="c-dim" style="font-size:0.75rem">ranked by avg stylistic index &darr;</span>
-</div>
+<h2 id="leaderboard">Sites by average score</h2>
 
-<table class="data-table">
+<nav class="filters" aria-label="Filter by label">
+  <span class="quiet">Show</span>
+  <a href="/?limit={{ limit }}#leaderboard" {% if not label %}aria-current="true"{% endif %}>all {{ total_domains if not label else '' }}</a>
+  {% for value, band in [("LIKELY AI", "ai"), ("UNCERTAIN", "mixed"), ("LIKELY HUMAN", "human")] %}
+  <a href="/?label={{ value | urlencode }}&limit={{ limit }}#leaderboard" class="band-{{ band }}" {% if label == value %}aria-current="true"{% endif %}>{{ value | lower }}</a>
+  {% endfor %}
+</nav>
+
+<div class="table-wrap">
+<table class="ledger">
   <thead>
     <tr>
-      <th>#</th>
-      <th>domain</th>
-      <th>index</th>
-      <th>pages</th>
-      <th>last scanned</th>
+      <th class="rank num" scope="col">#</th>
+      <th scope="col">site</th>
+      <th scope="col">avg score</th>
+      <th class="num hide-sm" scope="col">pages</th>
+      <th scope="col">latest label</th>
+      <th class="hide-sm" scope="col">last read</th>
     </tr>
   </thead>
   <tbody>
     {% for row in leaderboard %}
     {% set score = row.avg_score | int %}
-    {% if score >= 65 %}
-      {% set color = "c-red" %}
-      {% set bar_color = "#f87171" %}
-    {% elif score >= 35 %}
-      {% set color = "c-yellow" %}
-      {% set bar_color = "#facc15" %}
-    {% else %}
-      {% set color = "c-green" %}
-      {% set bar_color = "#4ade80" %}
-    {% endif %}
+    {% set b = score | band %}
     <tr>
-      <td class="rank">{{ loop.index }}</td>
+      <td class="rank num">{{ (page - 1) * limit + loop.index }}</td>
       <td><a href="/domain/{{ row.domain }}">{{ row.domain }}</a></td>
-      <td>
-        <div class="score-bar-wrap">
-          <div class="score-bar">
-            <div class="score-bar-fill" style="width:{{ score }}%; background:{{ bar_color }};"></div>
-          </div>
-          <span class="score-num {{ color }}">{{ score }}</span>
-        </div>
-      </td>
-      <td class="c-dim">{{ row.pages }}</td>
-      <td class="c-dim" style="font-size:0.75rem">{{ row.last_scanned[:10] if row.last_scanned else '—' }}</td>
+      <td><span class="score band-{{ b }}"><b>{{ score }}</b><span class="rule" aria-hidden="true"><i style="width:{{ score }}%"></i></span></span></td>
+      <td class="num quiet hide-sm">{{ row.pages }}</td>
+      <td>{% if row.last_label %}{% set lb = {"LIKELY AI": "ai", "LIKELY HUMAN": "human"}.get(row.last_label, "mixed") %}<span class="label band-{{ lb }}">{{ row.last_label | lower }}</span>{% else %}<span class="quiet">—</span>{% endif %}</td>
+      <td class="quiet small hide-sm">{{ row.last_scanned[:10] if row.last_scanned else '—' }}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
+</div>
 
+{% if total_pages > 1 %}
+<nav class="pager" aria-label="Leaderboard pages">
+  {% if page > 1 %}<a href="/?page={{ page - 1 }}&limit={{ limit }}&label={{ label|urlencode }}#leaderboard">previous page</a>{% endif %}
+  <span>page {{ page }} of {{ total_pages }}</span>
+  {% if page < total_pages %}<a href="/?page={{ page + 1 }}&limit={{ limit }}&label={{ label|urlencode }}#leaderboard">next page</a>{% endif %}
+</nav>
+{% endif %}
+
+{% elif label %}
+<div class="blank">
+  <p>No sites are labelled {{ label | lower }} yet. <a href="/">Show all sites</a>.</p>
+</div>
 {% else %}
-<div class="empty">
-  <div class="empty-big">( no data yet )</div>
-  <div>run <code>aidar track &lt;domain&gt; --save</code> to populate the leaderboard</div>
+<div class="blank">
+  <p class="note">The desk is empty.</p>
+  <p>Type a domain above to read your first site, or run <code>aidar track example.com --save</code> from the command line.</p>
 </div>
 {% endif %}
 

@@ -28,7 +28,8 @@ __all__ = [
 @aidar.command()
 @click.argument("domain")
 @click.option(
-    "--output", "-o",
+    "--output",
+    "-o",
     default=None,
     type=click.Path(dir_okay=False, writable=True),
     help="Write URLs to file instead of stdout",
@@ -40,7 +41,8 @@ __all__ = [
     help="Max URLs to return (0 = all)",
 )
 @click.option(
-    "--type", "source_type",
+    "--type",
+    "source_type",
     type=click.Choice(["auto", "sitemap", "rss"]),
     default="auto",
     show_default=True,
@@ -96,13 +98,20 @@ def discover(
         )
         raise SystemExit(1)
 
-    # Filter to article-like URLs
+    from aidar.core.ingestion import filter_prose_urls
+
+    filtered_result = filter_prose_urls(urls, base_url=base_url)
+    urls = filtered_result.kept
+    if filtered_result.rejected:
+        reasons = ", ".join(f"{key}={value}" for key, value in filtered_result.rejected.items())
+        click.echo(f"Filtered {sum(filtered_result.rejected.values())} URLs ({reasons}).", err=True)
+
+    # Optional caller-specific suffix allowlist after the shared prose policy.
     if filter_ext.strip():
         exts = [e.strip() for e in filter_ext.split(",") if e.strip()]
-        filtered = [u for u in urls if any(u.endswith(e) or "/" in u.split(base_url)[-1] for e in exts)]
-        # If filtering is too aggressive, fall back to all
-        if len(filtered) < 3:
-            filtered = urls
+        filtered = [
+            u for u in urls if any(u.endswith(e) or "/" in u.split(base_url)[-1] for e in exts)
+        ]
         urls = filtered
 
     if limit > 0:

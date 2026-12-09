@@ -1,0 +1,23 @@
+id: first_person_sparsity
+version: 2
+name: First-Person Sparsity
+description: >
+  Measures the absence of first-person pronouns. A low rate is frequent in
+  generated expository prose but also expected in many human technical texts.
+category: tropes
+weight: 0.20
+detection_type: linguistic
+severity: low
+references:
+  - https://arxiv.org/abs/2410.16107
+params:
+  metric: first_person_rate
+  per_n_words: 100
+  max_rate: 10.0
+  # raw = max_rate - first-person words per 100. v1 used 1.0-8.0, which scored
+  # anything under ~2 per 100 as fully sparse: ordinary human prose, including
+  # very personal blogs. Now only near-total absence (under ~0.2 per 100) scores 1,
+  # and 1.5 per 100 or more scores 0.
+  threshold_low: 8.5
+  threshold_high: 9.8
+

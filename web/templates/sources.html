@@ -1,0 +1,33 @@
+{% extends "base.html" %}
+{% block title %}Sources — aidar.lol{% endblock %}
+
+{% block content %}
+<h1>Sources</h1>
+<p class="lede">
+  aidar didn't invent these habits. Every pattern credits the list, study or post it came from.
+  The ones tracked from a repository or wiki page are checked for upstream changes.
+</p>
+
+{% if sources %}
+<ul class="source-list">
+  {% for s in sources %}
+  <li id="{{ s.id }}">
+    <a href="{{ s.url or s.locator }}"><b>{{ s.name }}</b></a>
+    <div class="meta">
+      {{ s.kind }}{% if s.license %}, {{ s.license }}{% endif %}{% if s.pinned %}, pinned at <code>{{ s.pinned }}</code>{% endif %}
+    </div>
+    <div class="derived">
+      {% if s.patterns %}
+      {{ s.patterns | length }} pattern{{ 's' if s.patterns | length != 1 }}:
+      {% for p in s.patterns %}<a href="/patterns/{{ p.id }}">{{ p.name }}</a>{{ ", " if not loop.last }}{% endfor %}
+      {% else %}
+      <span class="quiet">Credited for background. No pattern uses it yet.</span>
+      {% endif %}
+    </div>
+  </li>
+  {% endfor %}
+</ul>
+{% else %}
+<div class="blank"><p>The sources manifest isn't available on this server. It lives in <a href="https://github.com/carteakey/aidar/blob/main/sources.yaml">sources.yaml</a>.</p></div>
+{% endif %}
+{% endblock %}

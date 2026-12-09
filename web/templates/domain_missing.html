@@ -1,36 +1,37 @@
 {% extends "base.html" %}
-{% block title %}{{ domain }} — not found — aidar.lol{% endblock %}
+{% block title %}{{ domain }} — aidar.lol{% endblock %}
+{% block head %}{% if scan_status in ("queued", "running") %}<meta http-equiv="refresh" content="5">{% endif %}{% endblock %}
 {% block content %}
-<div class="empty" style="padding: 4rem 0;">
-  <div class="empty-big">{{ domain }}</div>
+
+<div class="blank">
+  <h1>{{ domain }}</h1>
 
   {% if scan_status in ("queued", "running") %}
-  <div style="margin-bottom:1.5rem; color: var(--fg-dim);">
-    scan in progress… this page will refresh when results are ready.
-  </div>
-  <meta http-equiv="refresh" content="5">
-  {% else %}
-  <div style="margin-bottom:1.5rem; color: var(--fg-dim);">
-    this domain hasn't been scanned yet.
-  </div>
-  <div style="color: var(--fg-dim); font-size: 0.8rem; margin-bottom: 2rem;">
-    submit it above to queue a scan, or run locally:<br><br>
-    <code style="background: var(--bg2); padding: 0.4rem 0.8rem; border: 1px solid var(--border);">
-      aidar track {{ domain }} --save
-    </code>
-  </div>
-  {% endif %}
+  <p class="note">reading<span class="scanning" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></p>
+  <p>aidar is finding articles in the sitemap or feed and reading them. This page reloads every 5 seconds and shows the score when it's ready.</p>
 
-  {% if scan_status == "error:no_urls" %}
-  <div style="color: var(--red); font-size:0.8rem; margin-bottom:1rem;">
-    couldn't find any article URLs for this domain (no sitemap or RSS found).
-  </div>
+  {% elif scan_status == "error:no_urls" %}
+  <p class="note">nothing to read</p>
+  <p>aidar couldn't find any articles on {{ domain }}: no sitemap or RSS feed turned up. Sites that load their posts with JavaScript can't be read yet.</p>
+
   {% elif scan_status == "error" %}
-  <div style="color: var(--red); font-size:0.8rem; margin-bottom:1rem;">
-    scan failed — try running locally with <code>aidar track {{ domain }}</code> to debug.
-  </div>
+  <p class="note">the read failed</p>
+  <p>Something broke while reading {{ domain }}. Run <code>aidar track {{ domain }}</code> locally to see the error.</p>
+
+  {% else %}
+  <p>aidar hasn't read {{ domain }} yet.</p>
+  {% if not read_only %}
+  <form action="/submit" method="POST" class="lookup-actions">
+    <input type="hidden" name="domain" value="{{ domain }}">
+    <button class="btn" type="submit">Read {{ domain }}</button>
+    <span class="quiet small">Reads up to 200 articles. Takes a minute or two.</span>
+  </form>
+  {% else %}
+  <p>Read it locally with <code>aidar track {{ domain }} --save</code>.</p>
+  {% endif %}
   {% endif %}
 
-  <a href="/" style="color: var(--blue);">← back to leaderboard</a>
+  <p style="margin-top:2rem"><a href="/">Back to the leaderboard</a></p>
 </div>
+
 {% endblock %}

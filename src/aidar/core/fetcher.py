@@ -8,9 +8,11 @@ import trafilatura
 from lxml import etree as lxml_etree
 from lxml import html as lxml_html
 
+from aidar import __version__
+
 _HEADERS = {
     "User-Agent": (
-        "Mozilla/5.0 (compatible; aidar/0.1; +https://github.com/carteakey/aidar)"
+        f"Mozilla/5.0 (compatible; aidar/{__version__}; +https://github.com/carteakey/aidar)"
     )
 }
 
@@ -111,19 +113,23 @@ def strip_quote_elements(html: str) -> tuple[str, int]:
 
 
 class FetchError(Exception):
-    pass
+    def __init__(self, message: str, reason: str = "fetch_error") -> None:
+        super().__init__(message)
+        self.reason = reason
 
 
 class FetchResult:
     """Holds extracted text plus any metadata trafilatura could extract."""
 
     __slots__ = (
-        "excluded_quote_words",
+        "text",
+        "word_count",
+        "title",
         "published_date",
         "raw_html",
-        "text",
-        "title",
-        "word_count",
+        "language",
+        "final_url",
+        "excluded_quote_words",
     )
 
     def __init__(
@@ -133,6 +139,8 @@ class FetchResult:
         title: str | None = None,
         published_date: str | None = None,
         raw_html: str | None = None,
+        language: str | None = None,
+        final_url: str | None = None,
         excluded_quote_words: int = 0,
     ):
         self.text = text
@@ -140,12 +148,13 @@ class FetchResult:
         self.title = title
         self.published_date = published_date  # ISO date string e.g. "2024-03-15" or None
         self.raw_html = raw_html  # HTML source (quotes stripped) for HTML-level pattern detectors
+        self.language = language
+        self.final_url = final_url
         self.excluded_quote_words = excluded_quote_words
 
 
 def _extract(html: str) -> FetchResult | None:
     cleaned_html, excluded_quote_words = strip_quote_elements(html)
-
     doc = trafilatura.bare_extraction(
         cleaned_html,
         with_metadata=True,
@@ -154,7 +163,18 @@ def _extract(html: str) -> FetchResult | None:
         no_fallback=False,
     )
 
-    if not doc or not doc.text or len(doc.text.split()) < 20:
+    if isinstance(doc, dict):
+        extracted_text = str(doc.get("text") or "")
+        title = str(doc.get("title") or "") or None
+        published_date = str(doc.get("date") or "") or None
+        language = str(doc.get("language") or "") or None
+    else:
+        extracted_text = doc.text or "" if doc else ""
+        title = doc.title or None if doc else None
+        published_date = doc.date or None if doc else None
+        language = getattr(doc, "language", None) if doc else None
+
+    if len(extracted_text.split()) < 20:
         # Fallback: extract without metadata
         text = trafilatura.extract(
             cleaned_html,
@@ -183,7 +203,7 @@ def _extract(html: str) -> FetchResult | None:
         no_fallback=False,
     )
     if not text:
-        text = doc.text
+        text = extracted_text
         word_count = count_words(text)
     else:
         text = _clean_markdown(text)
@@ -192,9 +212,10 @@ def _extract(html: str) -> FetchResult | None:
     return FetchResult(
         text=text,
         word_count=word_count,
-        title=doc.title or None,
-        published_date=doc.date or None,
+        title=title,
+        published_date=published_date,
         raw_html=cleaned_html,
+        language=language,
         excluded_quote_words=excluded_quote_words,
     )
 
@@ -205,9 +226,23 @@ def fetch_url(url: str, timeout: int = 30) -> FetchResult:
         response = httpx.get(url, timeout=timeout, follow_redirects=True, headers=_HEADERS)
         response.raise_for_status()
     except httpx.HTTPStatusError as e:
-        raise FetchError(f"HTTP {e.response.status_code} fetching {url}") from e
+        status = e.response.status_code
+        if status == 403:
+            reason = "http_403"
+        elif status == 429:
+            reason = "http_429"
+        elif status >= 500:
+            reason = "http_5xx"
+        else:
+            reason = "http_4xx"
+        raise FetchError(f"HTTP {status} fetching {url}", reason) from e
     except httpx.RequestError as e:
-        raise FetchError(f"Request failed for {url}: {e}") from e
+        reason = "timeout" if isinstance(e, httpx.TimeoutException) else "network_error"
+        raise FetchError(f"Request failed for {url}: {e}", reason) from e
+
+    content_type = response.headers.get("content-type", "").lower()
+    if content_type and not any(kind in content_type for kind in ("html", "text/plain", "xhtml")):
+        raise FetchError(f"Non-text content at {url}: {content_type}", "non_text_content")
 
     result = _extract(response.text)
     if result is None:
@@ -215,13 +250,14 @@ def fetch_url(url: str, timeout: int = 30) -> FetchResult:
             f"Could not extract readable text from {url}. "
             "The page may be JavaScript-rendered, paywalled, or have no article body."
         )
+    result.final_url = str(response.url)
     return result
 
 
 def read_file(path: Path) -> FetchResult:
     """Read a local .txt, .md or .html file."""
     if not path.exists():
-        raise FetchError(f"File not found: {path}")
+        raise FetchError(f"File not found: {path}", "file_not_found")
 
     raw = path.read_text(encoding="utf-8", errors="replace")
 
@@ -238,7 +274,7 @@ def read_file(path: Path) -> FetchResult:
         )
 
     if not raw.strip():
-        raise FetchError(f"File is empty: {path}")
+        raise FetchError(f"File is empty: {path}", "empty_text")
     word_count = count_markdown_words(raw) if path.suffix.lower() == ".md" else count_words(raw)
     return FetchResult(text=raw, word_count=word_count)
 
@@ -253,11 +289,26 @@ async def fetch_url_async(url: str, client: httpx.AsyncClient) -> FetchResult:
         response = await client.get(url, timeout=30, follow_redirects=True, headers=_HEADERS)
         response.raise_for_status()
     except httpx.HTTPStatusError as e:
-        raise FetchError(f"HTTP {e.response.status_code} fetching {url}") from e
+        status = e.response.status_code
+        if status == 403:
+            reason = "http_403"
+        elif status == 429:
+            reason = "http_429"
+        elif status >= 500:
+            reason = "http_5xx"
+        else:
+            reason = "http_4xx"
+        raise FetchError(f"HTTP {status} fetching {url}", reason) from e
     except httpx.RequestError as e:
-        raise FetchError(f"Request failed for {url}: {e}") from e
+        reason = "timeout" if isinstance(e, httpx.TimeoutException) else "network_error"
+        raise FetchError(f"Request failed for {url}: {e}", reason) from e
+
+    content_type = response.headers.get("content-type", "").lower()
+    if content_type and not any(kind in content_type for kind in ("html", "text/plain", "xhtml")):
+        raise FetchError(f"Non-text content at {url}: {content_type}", "non_text_content")
 
     result = _extract(response.text)
     if result is None:
         raise FetchError(f"No extractable text from {url}")
+    result.final_url = str(response.url)
     return result
