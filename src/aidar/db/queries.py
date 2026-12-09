@@ -500,6 +500,7 @@ def get_domain_leaderboard(
     limit: int = 50,
     offset: int = 0,
     label_filter: str | None = None,
+    sort: str = "score",
 ) -> list[dict]:
     """Return per-domain aggregated stats for the leaderboard."""
     params: list[object] = []
@@ -507,6 +508,7 @@ def get_domain_leaderboard(
     having = ""
     if label_filter:
         having = "HAVING SUM(CASE WHEN label = ? THEN 1 ELSE 0 END) > 0"
+    order = "LOWER(domain) ASC" if sort == "alpha" else "avg_score DESC, domain ASC"
     rows = conn.execute(
         f"""
         SELECT domain,
@@ -521,11 +523,11 @@ def get_domain_leaderboard(
         {where}
         GROUP BY domain
         {having}
-        ORDER BY avg_score DESC, domain ASC
+        ORDER BY {order}
         LIMIT ? OFFSET ?
         """,
         ((*params, label_filter) if label_filter else tuple())
-        + (max(1, min(limit, 200)), max(0, offset)),
+        + (max(1, min(limit, 500)), max(0, offset)),
     ).fetchall()
     return [dict(row) for row in rows]
 

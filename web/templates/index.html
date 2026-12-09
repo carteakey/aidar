@@ -52,7 +52,7 @@
 {% endif %}
 
 {% if leaderboard %}
-<h2 id="leaderboard">Sites by average score</h2>
+<h2 id="leaderboard">Sites read</h2>
 
 <div class="leaderboard-tools">
   <nav class="filters" aria-label="Filter by label">
@@ -73,10 +73,10 @@
   <thead>
     <tr>
       <th class="rank num" scope="col">#</th>
-      <th scope="col" data-type="text">
+      <th scope="col" data-type="text" aria-sort="ascending">
         <button type="button" commandfor="leaderboard-table" command="--sort" aria-description="Sortable">site<span class="sort-icon" aria-hidden="true"></span></button>
       </th>
-      <th scope="col" data-type="number" aria-sort="descending">
+      <th scope="col" data-type="number">
         <button type="button" commandfor="leaderboard-table" command="--sort" aria-description="Sortable">avg score<span class="sort-icon" aria-hidden="true"></span></button>
       </th>
       <th class="num hide-sm" scope="col" data-type="number">

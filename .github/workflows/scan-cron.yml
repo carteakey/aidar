@@ -8,7 +8,7 @@ on:
       max_domains:
         description: "Max domains to refresh in this run"
         required: false
-        default: "5"
+        default: "10"
       min_age_days:
         description: "Only re-scan live domains older than this many days"
         required: false
@@ -34,5 +34,5 @@ jobs:
       - name: Refresh oldest/unscanned domains on aidar.lol
         run: |
           python3 scripts/refresh_live.py \
-            --max-domains "${{ inputs.max_domains || '5' }}" \
+            --max-domains "${{ inputs.max_domains || '10' }}" \
             --min-age-days "${{ inputs.min_age_days || '7' }}"

@@ -216,6 +216,7 @@ def test_populated_routes_render(populated_client):
     assert 'id="theme-toggle"' in r_index.text
     assert 'id="leaderboard-filter"' in r_index.text
     assert 'command="--sort"' in r_index.text
+    assert 'data-type="text" aria-sort="ascending"' in r_index.text
     assert 'class="stamp band-' in r_domain.text
 
 

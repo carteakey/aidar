@@ -410,10 +410,10 @@ async def healthz() -> dict[str, str]:
 
 
 def _index_context(
-    request: Request, q: str = "", page: int = 1, limit: int = 100, label: str = ""
+    request: Request, q: str = "", page: int = 1, limit: int = 200, label: str = ""
 ) -> dict:
     page = max(page, 1)
-    limit = max(1, min(limit, 100))
+    limit = max(1, min(limit, 500))
     conn = get_conn()
     label_filter = label or None
     total_domains = count_domain_leaderboard(conn, label_filter)
@@ -422,6 +422,7 @@ def _index_context(
         limit=limit,
         offset=(page - 1) * limit,
         label_filter=label_filter,
+        sort="alpha",
     )
     return {
         "request": request,
@@ -438,7 +439,7 @@ def _index_context(
 
 
 @app.get("/", response_class=HTMLResponse)
-async def index(request: Request, q: str = "", page: int = 1, limit: int = 100, label: str = ""):
+async def index(request: Request, q: str = "", page: int = 1, limit: int = 200, label: str = ""):
     allowed_labels = {"LIKELY AI", "UNCERTAIN", "LIKELY HUMAN"}
     if label and label not in allowed_labels:
         raise HTTPException(status_code=400, detail="Invalid label filter")
