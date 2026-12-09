@@ -88,6 +88,12 @@ def test_frontmatter_value_regex_fallback() -> None:
     assert eval_cli.frontmatter_value(text, "missing") is None
 
 
+def test_frontmatter_value_does_not_read_body_when_yaml_valid() -> None:
+    text = "---\ntitle: Guide\nauthored_by: human\n---\n\n```yaml\npermalink: /body-only/\n```\n"
+    assert eval_cli.frontmatter_value(text, "authored_by") == "human"
+    assert eval_cli.frontmatter_value(text, "permalink") is None
+
+
 def _make_corpus(tmp_path: Path) -> tuple[Path, Path]:
     content = tmp_path / "content"
     html_root = tmp_path / "_site"
@@ -124,6 +130,182 @@ def test_build_manifest_from_frontmatter(tmp_path: Path) -> None:
     assert "no built page" in reasons["2024-04-04-nopage.md"]
     assert "no authored_by frontmatter" in reasons["2024-05-05-nofield.md"]
     assert "template" in reasons["2024-06-06-tpl.md"]
+
+
+def _write_html(path: Path, canonical: str | None = None, body_text: str | None = None) -> Path:
+    path.parent.mkdir(parents=True, exist_ok=True)
+    head = f'<head><link rel="canonical" href="{canonical}" /></head>' if canonical else "<head></head>"
+    body = body_text or ("word " * 30)
+    path.write_text(f"<html>{head}<body><p>{body}</p></body></html>", encoding="utf-8")
+    return path
+
+
+def test_build_manifest_permalink_sidecar_canonical_order(tmp_path: Path) -> None:
+    content = tmp_path / "src"
+    html_root = tmp_path / "_site"
+
+    files = {
+        # 1a. Explicit literal permalink (wins over page-map and date-slug)
+        "posts/2024-01-01-custom.md": "---\nauthored_by: human\npermalink: /custom/spot/\n---\nBody\n",
+        # 1b. Explicit flat .html permalink
+        "snippets/flat.md": "---\nauthored_by: human\npermalink: /snippets/flat.html\n---\nBody\n",
+        # 1c. Explicit permalink: false -> skipped
+        "posts/2024-01-02-hidden.md": "---\nauthored_by: human\npermalink: false\n---\nBody\n",
+        # 1d. Explicit literal permalink whose target is missing -> skipped (no fallback)
+        "posts/2024-01-03-missing-perm.md": (
+            "---\nauthored_by: human\npermalink: /missing/perm/\n---\nBody\n"
+        ),
+        # 1e. Template permalink falls through to sidecar / date-slug
+        "notes/2024-01-04-expr.md": (
+            "---\nauthored_by: human\npermalink: /notes/{{ page.fileSlug }}/\n---\nBody\n"
+        ),
+        # 2a. Sidecar page-map (wins over date-slug)
+        "posts/2024-02-01-mapped.md": "---\nauthored_by: ai-assisted\n---\nBody\n",
+        # 2b. Sidecar page-map marks unbuilt (false)
+        "posts/2024-02-02-unbuilt-map.md": "---\nauthored_by: human\n---\nBody\n",
+        # 2c. Sidecar page-map target missing -> skipped (no fallback)
+        "posts/2024-02-03-missing-map.md": "---\nauthored_by: human\n---\nBody\n",
+        # 3. Legacy date-slug convention
+        "posts/2024-03-01-legacy.md": "---\nauthored_by: human\n---\nBody\n",
+        # 4a. Canonical URL fallback for nested series directory
+        "posts/series/2024-04-01-nested.md": "---\nauthored_by: ai-assisted\n---\nBody\n",
+        # 4b. Canonical URL fallback for remapped section (unique leaf)
+        "prompts/2024-04-02-remapped.md": "---\nauthored_by: human\n---\nBody\n",
+        # 4c. Ambiguous canonical leaf without section match -> skipped
+        "other/2024-04-03-dup.md": "---\nauthored_by: human\n---\nBody\n",
+        # 5. Missing page altogether -> skipped
+        "posts/2024-05-01-absent.md": "---\nauthored_by: human\n---\nBody\n",
+    }
+    for rel, body in files.items():
+        p = content / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(body, encoding="utf-8")
+
+    # Built pages
+    p_custom = _write_html(html_root / "custom" / "spot" / "index.html")
+    _write_html(html_root / "blog" / "custom" / "index.html")  # decoy for date-slug
+    _write_html(html_root / "wrong" / "spot" / "index.html")  # decoy for page-map override check
+    p_flat = _write_html(html_root / "snippets" / "flat.html")
+    p_templated = _write_html(html_root / "notes" / "expr" / "index.html")
+    p_mapped = _write_html(html_root / "sections" / "mapped" / "index.html")
+    _write_html(html_root / "blog" / "mapped" / "index.html")  # decoy date-slug
+    p_legacy = _write_html(html_root / "blog" / "legacy" / "index.html")
+    p_nested = _write_html(
+        html_root / "blog" / "series" / "nested" / "index.html",
+        canonical="https://example.com/blog/series/nested/",
+    )
+    p_remapped = _write_html(
+        html_root / "ai" / "prompts" / "remapped" / "index.html",
+        canonical="https://example.com/ai/prompts/remapped/",
+    )
+    # Two unrelated pages share canonical leaf 'dup'
+    _write_html(html_root / "a" / "dup" / "index.html", canonical="https://example.com/a/dup/")
+    _write_html(html_root / "b" / "dup" / "index.html", canonical="https://example.com/b/dup/")
+    # Decoys for 1d and 2c to prove missing permalink/page-map targets don't fall back
+    _write_html(html_root / "blog" / "missing-perm" / "index.html")
+    _write_html(html_root / "blog" / "missing-map" / "index.html")
+
+    map_file = tmp_path / "page-map.json"
+    map_file.write_text(
+        json.dumps({
+            # Should lose to explicit permalink on 2024-01-01-custom.md
+            "./src/posts/2024-01-01-custom.md": "/wrong/spot/",
+            # Eleventy-style ./src/... -> ./_site/... mapping
+            "./src/posts/2024-02-01-mapped.md": "./_site/sections/mapped/index.html",
+            "posts/2024-02-02-unbuilt-map.md": False,
+            "posts/2024-02-03-missing-map.md": "/no/such/page/",
+        }),
+        encoding="utf-8",
+    )
+
+    page_map = eval_cli.load_page_map(map_file, content)
+    rows, skipped = eval_cli.build_manifest_from_frontmatter(
+        content, html_root, "authored_by", page_map=page_map
+    )
+
+    matched_paths = {Path(r["path"]): r["label"] for r in rows}
+    assert matched_paths == {
+        p_custom.resolve(): "human",
+        p_flat.resolve(): "human",
+        p_templated.resolve(): "human",
+        p_mapped.resolve(): "ai-assisted",
+        p_legacy.resolve(): "human",
+        p_nested.resolve(): "ai-assisted",
+        p_remapped.resolve(): "human",
+    }
+
+    reasons = {Path(s["path"]).name: s["reason"] for s in skipped}
+    assert set(reasons) == {
+        "2024-01-02-hidden.md",
+        "2024-01-03-missing-perm.md",
+        "2024-02-02-unbuilt-map.md",
+        "2024-02-03-missing-map.md",
+        "2024-04-03-dup.md",
+        "2024-05-01-absent.md",
+    }
+    assert reasons["2024-01-02-hidden.md"] == "permalink is false"
+    assert "(from permalink)" in reasons["2024-01-03-missing-perm.md"]
+    assert reasons["2024-02-02-unbuilt-map.md"] == "unbuilt in page-map"
+    assert "(from page-map)" in reasons["2024-02-03-missing-map.md"]
+    assert "no built page" in reasons["2024-04-03-dup.md"]
+    assert "no built page" in reasons["2024-05-01-absent.md"]
+
+
+def test_load_page_map_validation(tmp_path: Path) -> None:
+    bad_json = tmp_path / "bad.json"
+    bad_json.write_text("{not json", encoding="utf-8")
+    with pytest.raises(click.BadParameter):
+        eval_cli.load_page_map(bad_json)
+
+    not_obj = tmp_path / "list.json"
+    not_obj.write_text("[]", encoding="utf-8")
+    with pytest.raises(click.BadParameter):
+        eval_cli.load_page_map(not_obj)
+
+
+def test_eval_cli_from_frontmatter_with_page_map(tmp_path: Path) -> None:
+    content = tmp_path / "src"
+    html_root = tmp_path / "_site"
+    for rel, label in [
+        ("posts/2024-01-01-h.md", "human"),
+        ("posts/2024-01-02-h2.md", "human"),
+        ("prompts/2024-01-03-a.md", "ai-assisted"),
+    ]:
+        p = content / rel
+        p.parent.mkdir(parents=True, exist_ok=True)
+        p.write_text(f"---\nauthored_by: {label}\n---\nBody\n", encoding="utf-8")
+
+    _write_html(html_root / "blog" / "h" / "index.html", body_text=HUMAN_TEXT)
+    _write_html(html_root / "blog" / "h2" / "index.html", body_text=HUMAN_TEXT)
+    _write_html(html_root / "ai" / "prompts" / "custom-title" / "index.html", body_text=AI_TEXT)
+
+    page_map = tmp_path / "map.json"
+    page_map.write_text(
+        json.dumps({"./src/prompts/2024-01-03-a.md": "/ai/prompts/custom-title/"}),
+        encoding="utf-8",
+    )
+
+    result = _invoke([
+        "eval",
+        "--from-frontmatter", str(content),
+        "--html-root", str(html_root),
+        "--page-map", str(page_map),
+        "--output", "json",
+    ])
+    assert result.exit_code == 0, result.output
+    data = json.loads(result.output)
+    assert data["corpus"]["scored"] == 3
+    assert data["corpus"]["skipped"] == 0
+    assert data["corpus"]["label_counts"] == {"ai-assisted": 1, "human": 2}
+
+
+def test_eval_cli_page_map_requires_from_frontmatter(tmp_path: Path) -> None:
+    manifest = _manifest_file(tmp_path)
+    page_map = tmp_path / "map.json"
+    page_map.write_text("{}", encoding="utf-8")
+    result = _invoke(["eval", "--manifest", str(manifest), "--page-map", str(page_map)])
+    assert result.exit_code != 0
+    assert "--page-map requires --from-frontmatter" in result.output
 
 
 def test_write_manifest_csv_roundtrip(tmp_path: Path) -> None:

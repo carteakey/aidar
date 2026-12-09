@@ -6,7 +6,9 @@ import re
 import statistics
 from collections import Counter
 from dataclasses import dataclass
+from html.parser import HTMLParser
 from pathlib import Path
+from urllib.parse import urlparse
 
 import click
 import yaml
@@ -108,28 +110,240 @@ def frontmatter_value(text: str, field_name: str) -> str | None:
     if text.startswith("---"):
         end = text.find("\n---", 3)
         if end != -1:
+            fm_block = text[3:end]
             try:
-                data = yaml.safe_load(text[3:end])
+                data = yaml.safe_load(fm_block)
             except yaml.YAMLError:
                 data = None
             if isinstance(data, dict):
                 value = data.get(field_name)
                 if value is not None and str(value).strip():
                     return str(value).strip()
+                return None
+            m = re.search(rf"^{re.escape(field_name)}:\s*(\S+)", fm_block, re.MULTILINE)
+            return m.group(1) if m else None
     m = re.search(rf"^{re.escape(field_name)}:\s*(\S+)", text, re.MULTILINE)
     return m.group(1) if m else None
+
+
+class _CanonicalLinkParser(HTMLParser):
+    """Extract the href from the first <link rel="canonical"> in <head>."""
+
+    def __init__(self) -> None:
+        super().__init__(convert_charrefs=True)
+        self.href: str | None = None
+        self.in_body = False
+
+    def handle_starttag(self, tag: str, attrs: list[tuple[str, str | None]]) -> None:
+        lower = tag.lower()
+        if lower == "body":
+            self.in_body = True
+            return
+        if lower == "link" and self.href is None:
+            attr_map = {k.lower(): (v or "") for k, v in attrs}
+            rels = attr_map.get("rel", "").lower().split()
+            if "canonical" in rels:
+                href = attr_map.get("href", "").strip()
+                if href:
+                    self.href = href
+
+
+def _extract_canonical_href(html_path: Path) -> str | None:
+    parser = _CanonicalLinkParser()
+    try:
+        with html_path.open("r", encoding="utf-8", errors="replace") as fh:
+            for chunk in iter(lambda: fh.read(4096), ""):
+                parser.feed(chunk)
+                if parser.href is not None or parser.in_body:
+                    break
+    except OSError:
+        return None
+    return parser.href
+
+
+def _normalize_url_path(url_or_path: str) -> str:
+    path = urlparse(url_or_path.strip()).path
+    stripped = path.strip("/")
+    if stripped == "index.html":
+        stripped = ""
+    elif stripped.endswith("/index.html"):
+        stripped = stripped[: -len("/index.html")]
+    return "/" if not stripped else f"/{stripped}"
+
+
+def _resolve_url_to_html(target: str, html_root: Path) -> Path:
+    path = urlparse(target.strip()).path
+    rel = path.lstrip("/").removeprefix("./").rstrip("/")
+    if not rel:
+        return html_root / "index.html"
+    if rel.endswith((".html", ".htm")):
+        return html_root / rel
+    dir_index = html_root / rel / "index.html"
+    if dir_index.exists():
+        return dir_index
+    flat_html = html_root / f"{rel}.html"
+    if flat_html.exists():
+        return flat_html
+    return dir_index
+
+
+def _build_canonical_index(
+    html_root: Path,
+) -> tuple[dict[str, Path], dict[str, list[Path]]]:
+    by_path: dict[str, Path] = {}
+    by_leaf: dict[str, list[Path]] = {}
+    for html_file in sorted(html_root.rglob("*.html")):
+        href = _extract_canonical_href(html_file)
+        if not href:
+            continue
+        norm = _normalize_url_path(href)
+        by_path.setdefault(norm, html_file)
+        leaf = norm.rstrip("/").rsplit("/", 1)[-1]
+        for suffix in (".html", ".htm"):
+            if leaf.endswith(suffix):
+                leaf = leaf[: -len(suffix)]
+                break
+        if not leaf:
+            continue
+        for key in dict.fromkeys((leaf, _SLUG_DATE_PREFIX.sub("", leaf))):
+            if key:
+                bucket = by_leaf.setdefault(key, [])
+                if html_file not in bucket:
+                    bucket.append(html_file)
+    return by_path, by_leaf
+
+
+def load_page_map(path: Path, content_dir: Path | None = None) -> dict[str, str | None]:
+    """Load an inputPath -> outputPath JSON sidecar mapping for --from-frontmatter."""
+    try:
+        raw = json.loads(path.read_text(encoding="utf-8-sig"))
+    except (OSError, json.JSONDecodeError) as e:
+        raise click.BadParameter(f"{path}: invalid JSON page map ({e})") from e
+    if not isinstance(raw, dict):
+        raise click.BadParameter(f"{path}: page map must be a JSON object of inputPath -> outputPath")
+
+    normalized: dict[str, str | None] = {}
+    search_bases = [Path.cwd(), path.parent]
+    if content_dir is not None:
+        search_bases.extend([content_dir, content_dir.parent])
+
+    for k, v in raw.items():
+        if not isinstance(k, str) or not k.strip():
+            raise click.BadParameter(f"{path}: page map keys must be non-empty strings")
+        if v is None or v is False:
+            val: str | None = None
+        elif isinstance(v, str):
+            stripped = v.strip()
+            val = None if stripped.lower() in {"", "false"} else stripped
+        else:
+            raise click.BadParameter(
+                f"{path}: page map value for {k!r} must be a string, false, or null"
+            )
+
+        raw_key = k.strip().replace("\\", "/")
+        rel_key = raw_key.removeprefix("./")
+        normalized[rel_key] = val
+        normalized.setdefault(raw_key, val)
+        key_path = Path(k.strip())
+        if key_path.is_absolute():
+            normalized.setdefault(str(key_path.resolve()), val)
+        else:
+            for base in search_bases:
+                candidate = base / key_path
+                if candidate.exists():
+                    normalized.setdefault(str(candidate.resolve()), val)
+                    break
+    return normalized
+
+
+def _lookup_page_map(
+    md: Path,
+    content_dir: Path,
+    page_map: dict[str, str | None],
+) -> tuple[bool, str | None]:
+    rel_posix = md.relative_to(content_dir).as_posix()
+    candidates = [
+        str(md.resolve()),
+        rel_posix,
+        f"{content_dir.name}/{rel_posix}",
+        md.as_posix().removeprefix("./"),
+    ]
+    for key in candidates:
+        if key in page_map:
+            return True, page_map[key]
+    return False, None
+
+
+def _resolve_page_map_target(target: str, html_root: Path) -> Path:
+    resolved_root = str(html_root.resolve())
+    raw_root = str(html_root)
+    if target.startswith((resolved_root + "/", raw_root + "/")):
+        return Path(target)
+    candidate = Path(target)
+    if candidate.is_absolute() and candidate.is_file():
+        return candidate
+    rel = target.removeprefix("./")
+    rel = rel.removeprefix(f"{html_root.name}/")
+    return _resolve_url_to_html(rel, html_root)
+
+
+def _match_canonical(
+    md: Path,
+    text: str,
+    content_dir: Path,
+    by_path: dict[str, Path],
+    by_leaf: dict[str, list[Path]],
+) -> Path | None:
+    rel_dir = md.relative_to(content_dir).parts[:-1]
+    prefixes: list[tuple[str, ...]] = []
+    if rel_dir and rel_dir[0] == "posts":
+        prefixes.extend([("blog", *rel_dir[1:]), rel_dir])
+    elif rel_dir:
+        prefixes.extend([rel_dir, ("blog", *rel_dir)])
+    else:
+        prefixes.append(("blog",))
+
+    fm_slug = frontmatter_value(text, "slug")
+    slug = _SLUG_DATE_PREFIX.sub("", md.stem)
+    leaves = [x for x in dict.fromkeys((fm_slug, slug, md.stem)) if x]
+
+    for prefix in prefixes:
+        joined = "/".join(prefix)
+        for leaf in leaves:
+            for cand in (f"/{joined}/{leaf}", f"/{joined}/{leaf}.html"):
+                if cand in by_path:
+                    return by_path[cand]
+
+    for leaf in leaves:
+        hits = by_leaf.get(leaf, [])
+        if len(hits) == 1:
+            return hits[0]
+    return None
 
 
 def build_manifest_from_frontmatter(
     content_dir: Path,
     html_root: Path,
     label_field: str,
+    page_map: dict[str, str | None] | None = None,
 ) -> tuple[list[dict[str, str]], list[dict[str, str]]]:
-    """Map a markdown tree to built pages: slug = filename minus its date prefix,
-    page = <html_root>/blog|notes/<slug>/index.html ('notes' if the md path has a
-    notes/ part). Returns (manifest rows, skipped-with-reason)."""
+    """Map a markdown tree to built pages and return (manifest rows, skipped-with-reason).
+
+    Resolution order per labelled non-template file:
+    1. Explicit literal ``permalink`` frontmatter (``false`` skips; templates fall through).
+    2. Optional ``page_map`` sidecar (inputPath -> outputPath/URL).
+    3. Legacy date-slug convention (``<html_root>/blog|notes/<slug>/index.html``).
+    4. Built pages' ``<link rel="canonical">`` URL path under ``html_root``.
+    """
     rows: list[dict[str, str]] = []
     skipped: list[dict[str, str]] = []
+    canonical_index: tuple[dict[str, Path], dict[str, list[Path]]] | None = None
+
+    def get_canonical_index() -> tuple[dict[str, Path], dict[str, list[Path]]]:
+        nonlocal canonical_index
+        if canonical_index is None:
+            canonical_index = _build_canonical_index(html_root)
+        return canonical_index
 
     for md in sorted(content_dir.rglob("*.md")):
         if any("template" in part.lower() for part in md.parts):
@@ -140,13 +354,51 @@ def build_manifest_from_frontmatter(
         if not value:
             skipped.append({"path": str(md), "reason": f"no {label_field} frontmatter"})
             continue
+
+        permalink = frontmatter_value(text, "permalink")
+        if permalink and "{{" not in permalink and "{%" not in permalink:
+            if permalink.lower() == "false":
+                skipped.append({"path": str(md), "reason": "permalink is false"})
+                continue
+            html = _resolve_url_to_html(permalink, html_root)
+            if not html.exists():
+                by_path, _ = get_canonical_index()
+                html = by_path.get(_normalize_url_path(permalink), html)
+            if not html.exists():
+                skipped.append({"path": str(md), "reason": f"no built page at {html} (from permalink)"})
+                continue
+            rows.append({"path": str(html.resolve()), "label": value})
+            continue
+
+        if page_map is not None:
+            found_in_map, mapped_target = _lookup_page_map(md, content_dir, page_map)
+            if found_in_map:
+                if mapped_target is None:
+                    skipped.append({"path": str(md), "reason": "unbuilt in page-map"})
+                    continue
+                html = _resolve_page_map_target(mapped_target, html_root)
+                if not html.exists():
+                    skipped.append(
+                        {"path": str(md), "reason": f"no built page at {html} (from page-map)"}
+                    )
+                    continue
+                rows.append({"path": str(html.resolve()), "label": value})
+                continue
+
         slug = _SLUG_DATE_PREFIX.sub("", md.stem)
         kind = "notes" if "notes" in md.parts else "blog"
         html = html_root / kind / slug / "index.html"
-        if not html.exists():
-            skipped.append({"path": str(md), "reason": f"no built page at {html}"})
+        if html.exists():
+            rows.append({"path": str(html.resolve()), "label": value})
             continue
-        rows.append({"path": str(html.resolve()), "label": value})
+
+        by_path, by_leaf = get_canonical_index()
+        canonical_html = _match_canonical(md, text, content_dir, by_path, by_leaf)
+        if canonical_html is not None and canonical_html.exists():
+            rows.append({"path": str(canonical_html.resolve()), "label": value})
+            continue
+
+        skipped.append({"path": str(md), "reason": f"no built page at {html}"})
 
     return rows, skipped
 
@@ -317,8 +569,14 @@ def render_terminal(report: dict) -> None:
     "--html-root",
     type=click.Path(exists=True, file_okay=False, path_type=Path),
     default=None,
-    help="Root of built pages: <root>/blog/<slug>/index.html and <root>/notes/<slug>/index.html. "
-    "Required with --from-frontmatter.",
+    help="Root of built pages (e.g. _site). Required with --from-frontmatter.",
+)
+@click.option(
+    "--page-map", "page_map_path",
+    type=click.Path(exists=True, dir_okay=False, path_type=Path),
+    default=None,
+    help="Optional JSON sidecar mapping inputPath -> outputPath/URL for --from-frontmatter "
+    "(checked after explicit permalink frontmatter and before date-slug / canonical fallbacks).",
 )
 @click.option(
     "--positive", default="ai-assisted,ai-generated", show_default=True,
@@ -348,6 +606,7 @@ def eval_command(
     frontmatter_dir: Path | None,
     label_field: str,
     html_root: Path | None,
+    page_map_path: Path | None,
     positive: str,
     negative: str,
     write_manifest: Path | None,
@@ -358,10 +617,11 @@ def eval_command(
 
     Documents come from --manifest (CSV/JSONL with path,label) or, via
     --from-frontmatter DIR, from a markdown tree whose built pages live under
-    --html-root (slug = filename minus its YYYY-MM-DD- prefix, page =
-    <html-root>/blog|notes/<slug>/index.html). Reports per-label score
-    distributions, aggregate AUC, per-category AUC, and per-pattern AUC plus fire
-    rate per label between the --positive and --negative groups.
+    --html-root (resolved via: explicit permalink frontmatter, optional
+    --page-map JSON, date-slug <html-root>/blog|notes/<slug>/index.html, then
+    <link rel="canonical"> fallback). Reports per-label score distributions,
+    aggregate AUC, per-category AUC, and per-pattern AUC plus fire rate per
+    label between the --positive and --negative groups.
     """
     output_format = output_override or ctx.obj["output"]
     analyzer = ctx.obj["analyzer"]
@@ -379,13 +639,19 @@ def eval_command(
         raise click.UsageError("pass exactly one of --manifest FILE or --from-frontmatter DIR")
     if frontmatter_dir is not None and html_root is None:
         raise click.UsageError("--from-frontmatter needs --html-root DIR (root of built pages)")
+    if page_map_path is not None and frontmatter_dir is None:
+        raise click.UsageError("--page-map requires --from-frontmatter")
 
     build_skipped: list[dict[str, str]] = []
     if manifest_path is not None:
         rows = parse_manifest(manifest_path)
         source = str(manifest_path)
     else:
-        rows, build_skipped = build_manifest_from_frontmatter(frontmatter_dir, html_root, label_field)
+        assert frontmatter_dir is not None and html_root is not None
+        page_map = load_page_map(page_map_path, frontmatter_dir) if page_map_path else None
+        rows, build_skipped = build_manifest_from_frontmatter(
+            frontmatter_dir, html_root, label_field, page_map=page_map
+        )
         source = f"frontmatter:{frontmatter_dir}"
 
     if write_manifest is not None:
