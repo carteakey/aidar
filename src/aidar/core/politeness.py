@@ -79,7 +79,7 @@ def _parse_robots(status: int, text: str) -> RobotFileParser | None:
     parser = RobotFileParser()
     if status >= 500:
         # RFC 9309: server errors mean the crawler must assume complete disallow.
-        parser.disallow_all = True
+        parser.parse(["User-agent: *", "Disallow: /"])
         return parser
     if status != 200:
         return None  # 4xx: no robots.txt, everything allowed
