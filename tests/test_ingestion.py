@@ -78,6 +78,8 @@ def test_fetch_reports_403_without_retry() -> None:
 
     def blocked(request: httpx.Request) -> httpx.Response:
         nonlocal calls
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404, request=request)
         calls += 1
         return httpx.Response(403, request=request)
 
@@ -99,6 +101,8 @@ def test_fetch_reports_timeout_without_retry() -> None:
 
     def timeout(request: httpx.Request) -> httpx.Response:
         nonlocal calls
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404, request=request)
         calls += 1
         raise httpx.ReadTimeout("slow publisher", request=request)
 
@@ -117,6 +121,8 @@ def test_fetch_reports_timeout_without_retry() -> None:
 
 def test_fetch_follows_redirect_and_extracts_prose() -> None:
     def redirect(request: httpx.Request) -> httpx.Response:
+        if request.url.path == "/robots.txt":
+            return httpx.Response(404, request=request)
         if request.url.path == "/old":
             return httpx.Response(302, headers={"location": "/article"}, request=request)
         html = "<html><body><article><p>" + ("useful prose " * 80) + "</p></article></body></html>"

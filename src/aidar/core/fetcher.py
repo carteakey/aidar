@@ -8,13 +8,8 @@ import trafilatura
 from lxml import etree as lxml_etree
 from lxml import html as lxml_html
 
-from aidar import __version__
-
-_HEADERS = {
-    "User-Agent": (
-        f"Mozilla/5.0 (compatible; aidar/{__version__}; +https://github.com/carteakey/aidar)"
-    )
-}
+from aidar.core import politeness
+from aidar.core.politeness import HEADERS as _HEADERS
 
 # Characters that make up pure-punctuation markdown lines: table separators
 # (|---|---|) and horizontal rules (---, ***, ___). Such lines carry no words
@@ -222,6 +217,9 @@ def _extract(html: str) -> FetchResult | None:
 
 def fetch_url(url: str, timeout: int = 30) -> FetchResult:
     """Download URL and extract clean article text + metadata."""
+    if not politeness.robots_allows(url):
+        raise FetchError(f"robots.txt disallows fetching {url}", "robots_disallowed")
+    politeness.wait_for_host(url)
     try:
         response = httpx.get(url, timeout=timeout, follow_redirects=True, headers=_HEADERS)
         response.raise_for_status()
@@ -285,6 +283,9 @@ def count_words(text: str) -> int:
 
 async def fetch_url_async(url: str, client: httpx.AsyncClient) -> FetchResult:
     """Async version for bulk scanning."""
+    if not await politeness.robots_allows_async(url, client):
+        raise FetchError(f"robots.txt disallows fetching {url}", "robots_disallowed")
+    await politeness.wait_for_host_async(url)
     try:
         response = await client.get(url, timeout=30, follow_redirects=True, headers=_HEADERS)
         response.raise_for_status()

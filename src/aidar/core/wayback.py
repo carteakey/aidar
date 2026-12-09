@@ -6,6 +6,8 @@ from datetime import date
 
 import httpx
 
+from aidar.core.politeness import HEADERS
+
 
 class WaybackError(Exception):
     """A structured, non-scoring Wayback discovery failure."""
@@ -49,7 +51,7 @@ def discover_wayback_snapshots(
             params=params,
             timeout=timeout,
             follow_redirects=True,
-            headers={"User-Agent": "aidar/0.5 (historical opt-in discovery)"},
+            headers=HEADERS,
         )
         response.raise_for_status()
         payload = response.json()

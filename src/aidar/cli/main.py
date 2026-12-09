@@ -5,9 +5,11 @@ from pathlib import Path
 import click
 
 from aidar.core.analyzer import Analyzer
+from aidar.core.politeness import set_host_delay
 from aidar.models.config import AppConfig
 from aidar.patterns.loader import default_patterns_dir, load_patterns, load_weight_config
 from aidar.patterns.registry import PatternRegistry
+
 
 def _resolve_patterns_dir(override: str | None) -> Path:
     if override:
@@ -34,6 +36,13 @@ def _resolve_patterns_dir(override: str | None) -> Path:
     help="Path to patterns/ directory (default: auto-detected)",
 )
 @click.option(
+    "--host-delay",
+    type=float,
+    default=None,
+    envvar="AIDAR_HOST_DELAY",
+    help="Minimum seconds between requests to the same host (default: 1.0)",
+)
+@click.option(
     "--output",
     type=click.Choice(["terminal", "json"]),
     default="terminal",
@@ -41,9 +50,12 @@ def _resolve_patterns_dir(override: str | None) -> Path:
     help="Output format",
 )
 @click.pass_context
-def aidar(ctx: click.Context, patterns_dir: str | None, output: str) -> None:
+def aidar(
+    ctx: click.Context, patterns_dir: str | None, host_delay: float | None, output: str
+) -> None:
     """aidar — track stylistic patterns across the web to surface AI-era writing trends."""
     ctx.ensure_object(dict)
+    set_host_delay(host_delay)
 
     resolved = _resolve_patterns_dir(patterns_dir)
     loaded_patterns = load_patterns(resolved)
