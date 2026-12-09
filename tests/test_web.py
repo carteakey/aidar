@@ -212,6 +212,8 @@ def test_populated_routes_render(populated_client):
     assert 'class="date quiet small hide-sm"' in r_index.text
     assert "Re-read site" in r_domain.text
     assert 'command="--copy"' in r_domain.text
+    assert '<meta name="color-scheme" content="light dark">' in r_index.text
+    assert 'id="theme-toggle"' in r_index.text
 
 
 def test_www_domain_fallback_redirects_and_resolves_api(tmp_path, monkeypatch):
