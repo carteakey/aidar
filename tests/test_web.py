@@ -214,6 +214,57 @@ def test_populated_routes_render(populated_client):
     assert 'command="--copy"' in r_domain.text
     assert '<meta name="color-scheme" content="light dark">' in r_index.text
     assert 'id="theme-toggle"' in r_index.text
+    assert 'id="leaderboard-filter"' in r_index.text
+    assert 'command="--sort"' in r_index.text
+    assert 'class="stamp band-' in r_domain.text
+
+
+def test_paste_page_and_analyze_text_api(populated_client):
+    assert populated_client.get("/paste").status_code == 200
+
+    short = populated_client.post("/api/analyze-text", json={"text": "too short"})
+    assert short.status_code == 400
+
+    res = populated_client.post("/api/analyze-text", json={"text": web_main.SAMPLE_DRAFT})
+    assert res.status_code == 200
+    payload = res.json()
+    assert payload["score"] > 0
+    assert payload["word_count"] > 40
+    assert payload["firing_patterns"]
+    assert payload["highlights"]
+    assert payload["highlights"][0]["num"] == 1
+
+
+def test_compare_page_renders_pair_and_deltas(tmp_path, monkeypatch):
+    db_path = tmp_path / "compare_test.db"
+    conn = get_connection(db_path)
+    now = datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC).isoformat()
+    for url, domain, score, label, vec in [
+        ("https://alpha.example/1", "alpha.example", 8, "LIKELY HUMAN", {"tropes": 0.05, "phrases": 0.1}),
+        ("https://beta.example/1", "beta.example", 34, "LIKELY AI", {"tropes": 0.65, "phrases": 0.4}),
+    ]:
+        conn.execute(
+            """
+            INSERT INTO scans
+                (url, domain, file_path, word_count, score, label, score_json,
+                 scanned_at, published_date, title, excluded_quote_words)
+            VALUES (?, ?, NULL, 500, ?, ?, ?, ?, '2026-12-01', 'Post', 0)
+            """,
+            (url, domain, score, label, json.dumps(vec), now),
+        )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(web_main, "DB_PATH", str(db_path))
+    client = TestClient(web_main.app)
+
+    assert client.get("/compare").status_code == 200
+    r = client.get("/compare?a=alpha.example&b=beta.example")
+    assert r.status_code == 200
+    assert "alpha.example" in r.text
+    assert "beta.example" in r.text
+    assert "26 pts louder" in r.text
+    assert "Signal family breakdown" in r.text
 
 
 def test_www_domain_fallback_redirects_and_resolves_api(tmp_path, monkeypatch):

@@ -1,0 +1,248 @@
+{% extends "base.html" %}
+{% block title %}check a draft — aidar.lol{% endblock %}
+
+{% block content %}
+
+<h1>Mark up a draft</h1>
+<p class="lede">
+  Paste a paragraph, post, or email. aidar scores it with the live pattern set and underlines the
+  specific habits it spots in red pen. Nothing you paste is stored.
+</p>
+
+<form id="draft-form" class="draft-form">
+  <label for="draft-input" class="sr-only">Draft text to analyze</label>
+  <textarea id="draft-input" name="text" rows="9"
+            placeholder="Paste at least a few sentences (100+ words gives the steadiest read)…"
+            spellcheck="true"></textarea>
+  <div class="lookup-actions">
+    <button class="btn" type="submit" id="draft-submit">Mark up draft</button>
+    <button class="btn ghost" type="button" id="draft-sample">Load AI specimen</button>
+    <button class="btn ghost" type="button" id="draft-clear">Clear</button>
+    <span id="draft-count" class="quiet small">0 words</span>
+  </div>
+  <p id="draft-error" class="form-error" role="alert" hidden></p>
+</form>
+
+<p class="note r" aria-hidden="true">nothing leaves the desk — scored in memory only</p>
+
+<section id="draft-result" class="draft-result" hidden aria-live="polite">
+  <div class="domain-head">
+    <div id="res-grade" class="grade band-human" role="img" aria-label="Draft score">
+      <svg viewBox="0 0 120 96" aria-hidden="true">
+        <path d="M62 8 C 98 6, 116 26, 112 50 C 108 78, 76 90, 52 88 C 22 85, 6 66, 9 44 C 12 22, 34 8, 70 10 C 82 11, 90 14, 96 19"
+              fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+      </svg>
+      <b id="res-score">0</b>
+      <small>/100</small>
+    </div>
+    <div>
+      <span id="res-stamp" class="stamp band-human">LIKELY HUMAN</span>
+      <p id="res-meta" class="quiet small" style="margin-top:0.5rem"></p>
+      <p id="res-short-warn" class="quiet small" hidden>Short text (&lt;100 words): per-word rates swing more than on full articles.</p>
+    </div>
+  </div>
+
+  <p id="res-verdict" class="note"></p>
+
+  <div class="specimen-grid">
+    <div class="specimen">
+      <p class="specimen-cap">Your draft, marked up:</p>
+      <div id="res-marked" class="marked-body"></div>
+    </div>
+    <ol id="res-notes" class="note margin-notes" aria-label="Editor's margin notes"></ol>
+  </div>
+
+  <h2>Where the score comes from</h2>
+  <dl id="res-categories" class="breakdown"></dl>
+
+  <div id="res-patterns-wrap" hidden>
+    <h2>Habits spotted</h2>
+    <div class="table-wrap" tabindex="0" role="region" aria-label="Firing patterns">
+      <table class="ledger">
+        <thead>
+          <tr>
+            <th scope="col">pattern</th>
+            <th scope="col">family</th>
+            <th scope="col" class="num">strength</th>
+          </tr>
+        </thead>
+        <tbody id="res-patterns"></tbody>
+      </table>
+    </div>
+  </div>
+</section>
+
+<script>
+(() => {
+  const SAMPLE = {{ sample_draft | tojson }};
+  const form = document.getElementById('draft-form');
+  const input = document.getElementById('draft-input');
+  const submitBtn = document.getElementById('draft-submit');
+  const sampleBtn = document.getElementById('draft-sample');
+  const clearBtn = document.getElementById('draft-clear');
+  const countEl = document.getElementById('draft-count');
+  const errorEl = document.getElementById('draft-error');
+  const resultEl = document.getElementById('draft-result');
+
+  function updateCount() {
+    const words = input.value.trim() ? input.value.trim().split(/\s+/).length : 0;
+    countEl.textContent = `${words.toLocaleString()} word${words === 1 ? '' : 's'}`;
+  }
+  input.addEventListener('input', updateCount);
+
+  sampleBtn.addEventListener('click', () => {
+    input.value = SAMPLE;
+    updateCount();
+    analyze();
+  });
+
+  clearBtn.addEventListener('click', () => {
+    input.value = '';
+    updateCount();
+    errorEl.hidden = true;
+    resultEl.hidden = true;
+    input.focus();
+  });
+
+  function renderMarked(text, highlights) {
+    const body = document.getElementById('res-marked');
+    const notes = document.getElementById('res-notes');
+    body.textContent = '';
+    notes.textContent = '';
+
+    let cursor = 0;
+    const frag = document.createDocumentFragment();
+    for (const h of highlights) {
+      if (h.start > cursor) {
+        frag.appendChild(document.createTextNode(text.slice(cursor, h.start)));
+      }
+      const mark = document.createElement('mark');
+      mark.className = 'tell';
+      mark.title = `${h.pattern_name} (${h.category})`;
+      mark.appendChild(document.createTextNode(text.slice(h.start, h.end)));
+      const sup = document.createElement('sup');
+      sup.textContent = String(h.num);
+      mark.appendChild(sup);
+      frag.appendChild(mark);
+      cursor = h.end;
+
+      const li = document.createElement('li');
+      li.textContent = `${h.num} ${h.pattern_name.toLowerCase()}`;
+      notes.appendChild(li);
+    }
+    if (cursor < text.length) {
+      frag.appendChild(document.createTextNode(text.slice(cursor)));
+    }
+    body.appendChild(frag);
+    if (!highlights.length) {
+      const li = document.createElement('li');
+      li.textContent = 'clean sheet — no inline tells flagged';
+      notes.appendChild(li);
+    }
+  }
+
+  async function analyze() {
+    const text = input.value.trim();
+    errorEl.hidden = true;
+    if (!text) {
+      errorEl.textContent = 'Paste a few sentences first.';
+      errorEl.hidden = false;
+      return;
+    }
+    submitBtn.disabled = true;
+    submitBtn.textContent = 'Reading…';
+    try {
+      const res = await fetch('/api/analyze-text', {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ text }),
+      });
+      const data = await res.json();
+      if (!res.ok) {
+        errorEl.textContent = data.detail || 'Could not score draft.';
+        errorEl.hidden = false;
+        return;
+      }
+
+      const grade = document.getElementById('res-grade');
+      grade.className = `grade band-${data.band}`;
+      grade.setAttribute('aria-label', `Draft score ${data.score} out of 100, ${data.label.toLowerCase()}`);
+      document.getElementById('res-score').textContent = String(data.score);
+
+      const stamp = document.getElementById('res-stamp');
+      stamp.className = `stamp band-${data.band}`;
+      stamp.textContent = data.label;
+
+      document.getElementById('res-meta').textContent =
+        `${data.word_count.toLocaleString()} words · ${data.firing_patterns.length} habit${data.firing_patterns.length === 1 ? '' : 's'} triggered`;
+      document.getElementById('res-short-warn').hidden = !data.short_warning;
+      document.getElementById('res-verdict').textContent = data.verdict;
+
+      renderMarked(text, data.highlights || []);
+
+      const catDl = document.getElementById('res-categories');
+      catDl.textContent = '';
+      for (const c of data.categories) {
+        const dt = document.createElement('dt');
+        dt.appendChild(document.createTextNode(c.name));
+        const sp = document.createElement('span');
+        sp.textContent = c.blurb;
+        dt.appendChild(sp);
+
+        const bar = document.createElement('dd');
+        bar.className = `bar band-${c.band}`;
+        bar.setAttribute('aria-hidden', 'true');
+        const fill = document.createElement('i');
+        fill.style.width = `${Math.round(c.value * 100)}%`;
+        bar.appendChild(fill);
+
+        const val = document.createElement('dd');
+        val.className = `v band-${c.band}`;
+        val.textContent = c.value.toFixed(2);
+
+        catDl.append(dt, bar, val);
+      }
+
+      const patWrap = document.getElementById('res-patterns-wrap');
+      const patBody = document.getElementById('res-patterns');
+      patBody.textContent = '';
+      if (data.firing_patterns.length) {
+        for (const p of data.firing_patterns) {
+          const tr = document.createElement('tr');
+          const tdName = document.createElement('td');
+          const link = document.createElement('a');
+          link.href = `/patterns/${encodeURIComponent(p.id)}`;
+          link.textContent = p.name;
+          tdName.appendChild(link);
+          const tdCat = document.createElement('td');
+          tdCat.className = 'quiet';
+          tdCat.textContent = p.category;
+          const tdScore = document.createElement('td');
+          tdScore.className = `num band-${p.band}`;
+          tdScore.textContent = p.score.toFixed(2);
+          tr.append(tdName, tdCat, tdScore);
+          patBody.appendChild(tr);
+        }
+        patWrap.hidden = false;
+      } else {
+        patWrap.hidden = true;
+      }
+
+      resultEl.hidden = false;
+    } catch {
+      errorEl.textContent = 'Network error — try again.';
+      errorEl.hidden = false;
+    } finally {
+      submitBtn.disabled = false;
+      submitBtn.textContent = 'Mark up draft';
+    }
+  }
+
+  form.addEventListener('submit', (e) => {
+    e.preventDefault();
+    analyze();
+  });
+})();
+</script>
+
+{% endblock %}

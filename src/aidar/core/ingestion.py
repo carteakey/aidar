@@ -2,6 +2,7 @@ from __future__ import annotations
 
 import asyncio
 from collections import Counter
+from collections.abc import Callable
 from dataclasses import dataclass, field
 from pathlib import PurePosixPath
 from typing import Any
@@ -228,22 +229,33 @@ async def scan_urls(
     delay: float = 0.0,
     min_words: int = MIN_WORDS,
     client: httpx.AsyncClient | None = None,
+    on_progress: Callable[[int, int, int], None] | None = None,
 ) -> list[ScanOutcome]:
     semaphore = asyncio.Semaphore(concurrency)
+    total = len(urls)
+    completed = 0
+    saved = 0
+
+    async def tracked_one(url: str, active_client: httpx.AsyncClient) -> ScanOutcome:
+        nonlocal completed, saved
+        outcome = await scan_one(
+            url,
+            analyzer,
+            config,
+            active_client,
+            semaphore,
+            delay=delay,
+            min_words=min_words,
+        )
+        completed += 1
+        if outcome.result is not None:
+            saved += 1
+        if on_progress is not None:
+            on_progress(completed, total, saved)
+        return outcome
 
     async def run(active_client: httpx.AsyncClient) -> list[ScanOutcome]:
-        tasks = [
-            scan_one(
-                url,
-                analyzer,
-                config,
-                active_client,
-                semaphore,
-                delay=delay,
-                min_words=min_words,
-            )
-            for url in urls
-        ]
+        tasks = [tracked_one(url, active_client) for url in urls]
         return await asyncio.gather(*tasks)
 
     if client is not None:

@@ -29,7 +29,7 @@
   </div>
   <div>
     <h1>{{ domain }}</h1>
-    <p class="label band-{{ b }}">{{ BAND_LABEL[b] | lower }}</p>
+    <span class="stamp band-{{ b }}" style="margin-top:0.35rem">{{ BAND_LABEL[b] }}</span>
   </div>
 </div>
 
@@ -53,6 +53,7 @@
   <a class="btn ghost"
      href="https://x.com/intent/tweet?text={{ domain | urlencode }}+scores+{{ score }}%2F100+on+aidar.lol+%E2%80%94+{{ BAND_LABEL[b] | urlencode }}&url=https%3A%2F%2Faidar.lol%2Fdomain%2F{{ domain | urlencode }}&via=carteakey"
      target="_blank" rel="noopener">Share on X</a>
+  <a class="btn ghost" href="/compare?a={{ domain | urlencode }}">Compare</a>
   {% if can_rescan %}
   <form action="/submit" method="POST">
     <input type="hidden" name="domain" value="{{ domain }}">
@@ -72,7 +73,7 @@
 {% if scan_status in ("queued", "running") %}
 <p class="rescan-note" data-poll-domain="{{ domain }}">
   <span class="note" style="display:inline;font-size:1.25rem">re-reading<span class="scanning" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></span>
-  updating with the latest patterns and posts &mdash; this page will refresh when done.
+  <span id="rescan-progress">updating with the latest patterns and posts &mdash; this page will refresh when done.</span>
 </p>
 {% endif %}
 
@@ -248,19 +249,30 @@
   const pollEl = document.querySelector('[data-poll-domain]');
   if (pollEl) {
     const domain = pollEl.getAttribute('data-poll-domain');
+    const progEl = document.getElementById('rescan-progress');
     const tick = async () => {
       try {
         const res = await fetch('/api/scan-status/' + encodeURIComponent(domain));
         if (!res.ok) return;
         const data = await res.json();
+        const p = data.progress;
+        if (progEl && p) {
+          if (p.phase === 'discovering') {
+            progEl.textContent = 'discovering articles in sitemap or feed…';
+          } else if (p.phase === 'reading' && p.total > 0) {
+            progEl.textContent = `reading ${p.completed} of ${p.total} articles (${p.saved} scored)…`;
+          } else if (p.phase === 'saving') {
+            progEl.textContent = `saving ${p.saved} updated pages…`;
+          }
+        }
         if (data.status !== 'queued' && data.status !== 'running') {
           window.location.reload();
           return;
         }
       } catch {}
-      setTimeout(tick, 4000);
+      setTimeout(tick, 2500);
     };
-    setTimeout(tick, 4000);
+    setTimeout(tick, 2500);
   }
 })();
 </script>

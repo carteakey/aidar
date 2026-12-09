@@ -1,0 +1,113 @@
+{% extends "base.html" %}
+{% block title %}{% if left and left.found and right and right.found %}{{ left.domain }} vs {{ right.domain }} — aidar.lol{% else %}compare sites — aidar.lol{% endif %}{% endblock %}
+
+{% block content %}
+
+<h1>Two drafts on the desk</h1>
+<p class="lede">Put two read sites side by side to see where their writing habits diverge.</p>
+
+<form class="compare-form" action="/compare" method="GET">
+  <label for="compare-a" class="sr-only">First domain</label>
+  <input id="compare-a" type="text" name="a" list="scanned-domains" value="{{ a }}"
+         placeholder="simonwillison.net" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+  <span class="quiet">vs</span>
+  <label for="compare-b" class="sr-only">Second domain</label>
+  <input id="compare-b" type="text" name="b" list="scanned-domains" value="{{ b }}"
+         placeholder="blog.hubspot.com" autocomplete="off" autocapitalize="off" spellcheck="false" required>
+  <button class="btn" type="submit">Compare</button>
+  <datalist id="scanned-domains">
+    {% for d in domains %}<option value="{{ d }}"></option>{% endfor %}
+  </datalist>
+</form>
+
+{% if not left and not right %}
+<p class="quiet small" style="margin-top:0.75rem">
+  Try:
+  <a href="/compare?a=simonwillison.net&b=blog.hubspot.com">simonwillison.net vs blog.hubspot.com</a> &middot;
+  <a href="/compare?a=carteakey.dev&b=blog.samaltman.com">carteakey.dev vs blog.samaltman.com</a> &middot;
+  <a href="/compare?a=jvns.ca&b=vercel.com">jvns.ca vs vercel.com</a>
+</p>
+{% endif %}
+
+{% if left and not left.found %}
+<p class="form-error">aidar hasn't read <strong>{{ left.domain }}</strong> yet. <a href="/domain/{{ left.domain }}">Read it first →</a></p>
+{% endif %}
+{% if right and not right.found %}
+<p class="form-error">aidar hasn't read <strong>{{ right.domain }}</strong> yet. <a href="/domain/{{ right.domain }}">Read it first →</a></p>
+{% endif %}
+
+{% if left and left.found and right and right.found %}
+{% set diff = left.score - right.score %}
+<p class="note">
+  {% if diff > 0 %}{{ left.domain }} runs {{ diff }} pts louder than {{ right.domain }}
+  {% elif diff < 0 %}{{ right.domain }} runs {{ -diff }} pts louder than {{ left.domain }}
+  {% else %}dead even — both sit at {{ left.score }}/100{% endif %}
+</p>
+
+<div class="compare-grid">
+  {% for side in [left, right] %}
+  <article class="compare-card">
+    <div class="domain-head">
+      <div class="grade band-{{ side.band }}" role="img" aria-label="{{ side.domain }} scores {{ side.score }} out of 100">
+        <svg viewBox="0 0 120 96" aria-hidden="true">
+          <path d="M62 8 C 98 6, 116 26, 112 50 C 108 78, 76 90, 52 88 C 22 85, 6 66, 9 44 C 12 22, 34 8, 70 10 C 82 11, 90 14, 96 19"
+                fill="none" stroke="currentColor" stroke-width="3" stroke-linecap="round"/>
+        </svg>
+        <b>{{ side.score }}</b>
+        <small>/100</small>
+      </div>
+      <div>
+        <h2><a href="/domain/{{ side.domain }}">{{ side.domain }}</a></h2>
+        <span class="stamp band-{{ side.band }}">{{ BAND_LABEL[side.band] }}</span>
+        <p class="quiet small" style="margin-top:0.4rem">
+          {{ side.stats.scans }} pages &middot; range {{ side.stats.min_score }}–{{ side.stats.max_score }}
+        </p>
+      </div>
+    </div>
+    <p class="note" style="font-size:1.15rem;margin-bottom:0.75rem">{{ side.verdict }}</p>
+    {% if side.strongest %}
+    <h3 class="quiet small" style="margin-bottom:0.35rem">Strongest habits</h3>
+    <ul class="habit-list">
+      {% for p in side.strongest %}
+      <li>
+        <a href="/patterns/{{ p.id }}">{{ p.name }}</a>
+        <b class="band-{{ p.avg_score | nband }}">{{ "%.2f"|format(p.avg_score) }}</b>
+      </li>
+      {% endfor %}
+    </ul>
+    {% endif %}
+  </article>
+  {% endfor %}
+</div>
+
+<h2 id="signal-diff">Signal family breakdown</h2>
+<div class="table-wrap" tabindex="0" role="region" aria-labelledby="signal-diff">
+  <table class="ledger">
+    <thead>
+      <tr>
+        <th scope="col">family</th>
+        <th scope="col" class="num">{{ left.domain }}</th>
+        <th scope="col" class="num">{{ right.domain }}</th>
+        <th scope="col" class="num">delta</th>
+      </tr>
+    </thead>
+    <tbody>
+      {% for row in category_rows %}
+      <tr>
+        <td>
+          <strong>{{ row.name }}</strong>
+          <span class="quiet small" style="display:block">{{ row.blurb }}</span>
+        </td>
+        <td class="num band-{{ row.left | nband }}">{{ "%.2f"|format(row.left) }}</td>
+        <td class="num band-{{ row.right | nband }}">{{ "%.2f"|format(row.right) }}</td>
+        <td class="num {% if row.delta > 0.05 %}band-ai{% elif row.delta < -0.05 %}band-human{% else %}quiet{% endif %}">
+          {% if row.delta > 0 %}+{% endif %}{{ "%.2f"|format(row.delta) }}
+        </td>
+      </tr>
+      {% endfor %}
+    </tbody>
+  </table>
+</div>
+{% endif %}
+
+{% endblock %}

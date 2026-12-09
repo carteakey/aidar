@@ -8,15 +8,28 @@
 
   {% if scan_status in ("queued", "running") %}
   <p class="note">reading<span class="scanning" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></p>
-  <p>aidar is finding articles in the sitemap or feed and reading them. This page updates automatically as soon as the score is ready.</p>
+  <p id="scan-progress">aidar is finding articles in the sitemap or feed. This page updates automatically as soon as the score is ready.</p>
   <script>
   (() => {
     const domain = {{ domain | tojson }};
+    const progEl = document.getElementById('scan-progress');
     const tick = async () => {
       try {
         const res = await fetch('/api/scan-status/' + encodeURIComponent(domain));
         if (res.ok) {
           const data = await res.json();
+          const p = data.progress;
+          if (progEl && p) {
+            if (p.phase === 'queued') {
+              progEl.textContent = 'queued behind another scan — starting shortly…';
+            } else if (p.phase === 'discovering') {
+              progEl.textContent = 'finding articles in the sitemap or feed…';
+            } else if (p.phase === 'reading' && p.total > 0) {
+              progEl.textContent = `found ${p.total} articles — reading ${p.completed} of ${p.total} (${p.saved} scored)…`;
+            } else if (p.phase === 'saving') {
+              progEl.textContent = `saving ${p.saved} scored pages…`;
+            }
+          }
           if (data.scans > 0 && data.domain && data.domain !== domain) {
             window.location.replace('/domain/' + encodeURIComponent(data.domain));
             return;
@@ -27,9 +40,9 @@
           }
         }
       } catch {}
-      setTimeout(tick, 4000);
+      setTimeout(tick, 2500);
     };
-    setTimeout(tick, 4000);
+    setTimeout(tick, 2500);
   })();
   </script>
 

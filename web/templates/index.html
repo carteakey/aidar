@@ -32,6 +32,7 @@
     The result is <mark class="tell">clearer, faster, and more human<sup>3</sup></mark>.
     <mark class="tell">Ultimately, the key takeaway is simple<sup>4</sup></mark>.
   </p>
+  <p class="specimen-cta small"><a href="/paste">Paste your own draft to mark it up live &rarr;</a></p>
 </div>
 <ol class="note" aria-label="Editor's notes on the specimen">
   <li>1 nobody delves</li>
@@ -53,42 +54,122 @@
 {% if leaderboard %}
 <h2 id="leaderboard">Sites by average score</h2>
 
-<nav class="filters" aria-label="Filter by label">
-  <span class="quiet">Show</span>
-  <a href="/?limit={{ limit }}#leaderboard" {% if not label %}aria-current="true"{% endif %}>all {{ total_domains if not label else '' }}</a>
-  {% for value, band in [("LIKELY AI", "ai"), ("UNCERTAIN", "mixed"), ("LIKELY HUMAN", "human")] %}
-  <a href="/?label={{ value | urlencode }}&limit={{ limit }}#leaderboard" class="band-{{ band }}" {% if label == value %}aria-current="true"{% endif %}>{{ value | lower }}</a>
-  {% endfor %}
-</nav>
+<div class="leaderboard-tools">
+  <nav class="filters" aria-label="Filter by label">
+    <span class="quiet">Show</span>
+    <a href="/?limit={{ limit }}#leaderboard" {% if not label %}aria-current="true"{% endif %}>all {{ total_domains if not label else '' }}</a>
+    {% for value, band in [("LIKELY AI", "ai"), ("UNCERTAIN", "mixed"), ("LIKELY HUMAN", "human")] %}
+    <a href="/?label={{ value | urlencode }}&limit={{ limit }}#leaderboard" class="band-{{ band }}" {% if label == value %}aria-current="true"{% endif %}>{{ value | lower }}</a>
+    {% endfor %}
+  </nav>
+  <input id="leaderboard-filter" class="table-search" type="search"
+         placeholder="Filter sites…" aria-label="Filter sites in table" autocomplete="off">
+</div>
+
+<p id="leaderboard-status" class="sr-only" role="status"></p>
 
 <div class="table-wrap" tabindex="0" role="region" aria-labelledby="leaderboard">
-<table class="ledger">
+<table id="leaderboard-table" class="ledger">
   <thead>
     <tr>
       <th class="rank num" scope="col">#</th>
-      <th scope="col">site</th>
-      <th scope="col">avg score</th>
-      <th class="num hide-sm" scope="col">pages</th>
+      <th scope="col" data-type="text">
+        <button type="button" commandfor="leaderboard-table" command="--sort" aria-description="Sortable">site<span class="sort-icon" aria-hidden="true"></span></button>
+      </th>
+      <th scope="col" data-type="number" aria-sort="descending">
+        <button type="button" commandfor="leaderboard-table" command="--sort" aria-description="Sortable">avg score<span class="sort-icon" aria-hidden="true"></span></button>
+      </th>
+      <th class="num hide-sm" scope="col" data-type="number">
+        <button type="button" commandfor="leaderboard-table" command="--sort" aria-description="Sortable">pages<span class="sort-icon" aria-hidden="true"></span></button>
+      </th>
       <th scope="col">latest label</th>
-      <th class="date hide-sm" scope="col">last read</th>
+      <th class="date hide-sm" scope="col" data-type="text">
+        <button type="button" commandfor="leaderboard-table" command="--sort" aria-description="Sortable">last read<span class="sort-icon" aria-hidden="true"></span></button>
+      </th>
     </tr>
   </thead>
   <tbody>
     {% for row in leaderboard %}
     {% set score = row.avg_score | int %}
     {% set b = score | band %}
-    <tr>
+    <tr data-domain="{{ row.domain | lower }}">
       <td class="rank num">{{ (page - 1) * limit + loop.index }}</td>
-      <td><a href="/domain/{{ row.domain }}">{{ row.domain }}</a></td>
-      <td><span class="score band-{{ b }}"><b>{{ score }}</b><span class="rule" aria-hidden="true"><i style="width:{{ score }}%"></i></span></span></td>
-      <td class="num quiet hide-sm">{{ row.pages }}</td>
+      <td data-value="{{ row.domain | lower }}"><a href="/domain/{{ row.domain }}">{{ row.domain }}</a></td>
+      <td data-value="{{ row.avg_score }}"><span class="score band-{{ b }}"><b>{{ score }}</b><span class="rule" aria-hidden="true"><i style="width:{{ score }}%"></i></span></span></td>
+      <td class="num quiet hide-sm" data-value="{{ row.pages }}">{{ row.pages }}</td>
       <td>{% if row.last_label %}{% set lb = {"LIKELY AI": "ai", "LIKELY HUMAN": "human"}.get(row.last_label, "mixed") %}<span class="label band-{{ lb }}">{{ row.last_label | lower }}</span>{% else %}<span class="quiet">—</span>{% endif %}</td>
-      <td class="date quiet small hide-sm">{{ row.last_scanned[:10] if row.last_scanned else '—' }}</td>
+      <td class="date quiet small hide-sm" data-value="{{ row.last_scanned or '' }}">{{ row.last_scanned[:10] if row.last_scanned else '—' }}</td>
     </tr>
     {% endfor %}
   </tbody>
 </table>
 </div>
+
+<script>
+(() => {
+  const table = document.getElementById('leaderboard-table');
+  const filterInput = document.getElementById('leaderboard-filter');
+  const status = document.getElementById('leaderboard-status');
+  if (!table) return;
+  const tbody = table.tBodies[0];
+  const collator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+
+  function sortBy(button) {
+    const th = button.closest('th');
+    const direction = th.getAttribute('aria-sort') === 'ascending' ? 'descending' : 'ascending';
+    for (const header of table.tHead.rows[0].cells) header.removeAttribute('aria-sort');
+    th.setAttribute('aria-sort', direction);
+
+    const idx = th.cellIndex;
+    const type = th.dataset.type || 'text';
+    const factor = direction === 'ascending' ? 1 : -1;
+    const rows = [...tbody.rows];
+    const readVal = (row) => row.cells[idx].dataset.value ?? row.cells[idx].textContent.trim();
+    const keyed = rows.map((row) => [row, type === 'number' ? Number(readVal(row)) : readVal(row)]);
+    keyed.sort((a, b) =>
+      factor * (type === 'number' ? a[1] - b[1] : collator.compare(a[1], b[1]))
+    );
+    const move = typeof tbody.moveBefore === 'function'
+      ? (row) => tbody.moveBefore(row, null)
+      : (row) => tbody.appendChild(row);
+    for (const [row] of keyed) move(row);
+    let rank = 1;
+    for (const row of tbody.rows) {
+      if (!row.hidden) row.cells[0].textContent = String(rank++);
+    }
+    if (status) {
+      status.textContent = `Sorted by ${button.textContent.trim()}, ${direction}, ${rows.length} rows`;
+    }
+  }
+
+  table.addEventListener('command', (event) => {
+    if (event.command === '--sort') sortBy(event.source);
+  });
+  if (!('commandForElement' in HTMLButtonElement.prototype)) {
+    for (const button of table.tHead.querySelectorAll('button[command="--sort"]')) {
+      button.addEventListener('click', () => sortBy(button));
+    }
+  }
+
+  if (filterInput) {
+    filterInput.addEventListener('input', () => {
+      const q = filterInput.value.trim().toLowerCase();
+      let visible = 0;
+      for (const row of tbody.rows) {
+        const match = !q || (row.dataset.domain || '').includes(q);
+        row.hidden = !match;
+        if (match) {
+          visible += 1;
+          row.cells[0].textContent = String(visible);
+        }
+      }
+      if (status) {
+        status.textContent = q ? `Showing ${visible} matching site${visible === 1 ? '' : 's'}` : `Showing all ${visible} sites`;
+      }
+    });
+  }
+})();
+</script>
 
 {% if total_pages > 1 %}
 <nav class="pager" aria-label="Leaderboard pages">

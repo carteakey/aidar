@@ -31,6 +31,8 @@
     <a href="/" class="wordmark" aria-label="aidar.lol home">ai<span class="caret" aria-hidden="true">&#8248;</span>dar.lol</a>
     <nav class="site-nav" aria-label="Site">
       <a href="/" {% if path == "/" %}aria-current="page"{% endif %}>leaderboard</a>
+      <a href="/paste" {% if path == "/paste" %}aria-current="page"{% endif %}>check text</a>
+      <a href="/compare" {% if path == "/compare" %}aria-current="page"{% endif %}>compare</a>
       <a href="/patterns" {% if path.startswith("/patterns") %}aria-current="page"{% endif %}>patterns</a>
       <a href="/sources" {% if path == "/sources" %}aria-current="page"{% endif %}>sources</a>
       <a href="/about" {% if path == "/about" %}aria-current="page"{% endif %}>about</a>

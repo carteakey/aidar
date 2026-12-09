@@ -5,6 +5,7 @@ import hashlib
 import io
 import json
 import os
+import re
 import time
 from datetime import UTC, datetime
 from pathlib import Path
@@ -185,6 +186,7 @@ def _pattern_sources(pattern_id: str) -> list[dict]:
 # Add DATABASE_URL (Heroku Postgres) to make web-triggered scans persistent.
 _scan_status: dict[str, str] = {}
 _scan_summaries: dict[str, dict] = {}
+_scan_progress: dict[str, dict] = {}
 _scan_last_completed: dict[str, float] = {}  # domain → unix timestamp
 
 RATE_LIMIT_SECONDS = 60 * 60 * 6  # 6 hours between web-triggered rescans
@@ -286,6 +288,7 @@ async def _run_domain_scan(
 
     async with _get_scan_semaphore():
         _scan_status[domain] = "running"
+        _scan_progress[domain] = {"phase": "discovering", "total": 0, "completed": 0, "saved": 0}
         try:
             base_url = _normalize_domain(domain)
             conn = get_conn()
@@ -347,17 +350,47 @@ async def _run_domain_scan(
                 return
 
             analyzer, config = _get_analyzer()
-            outcomes = await scan_urls(urls, analyzer, config, concurrency=5)
+            _scan_progress[domain] = {
+                "phase": "reading",
+                "total": len(urls),
+                "completed": 0,
+                "saved": 0,
+            }
+
+            def _on_progress(completed: int, total: int, saved: int) -> None:
+                _scan_progress[domain] = {
+                    "phase": "reading",
+                    "total": total,
+                    "completed": completed,
+                    "saved": saved,
+                }
+
+            outcomes = await scan_urls(
+                urls, analyzer, config, concurrency=5, on_progress=_on_progress
+            )
+            _scan_progress[domain] = {
+                "phase": "saving",
+                "total": len(urls),
+                "completed": len(urls),
+                "saved": sum(1 for o in outcomes if o.result is not None),
+            }
             summary.record_outcomes(outcomes)
             for outcome in outcomes:
                 if outcome.result is not None:
                     store_result(conn, outcome.result)
 
             _scan_summaries[domain] = summary.as_dict()
+            _scan_progress[domain] = {
+                "phase": "done",
+                "total": len(urls),
+                "completed": len(urls),
+                "saved": summary.saved,
+            }
             _scan_status[domain] = "done"
             _scan_last_completed[domain] = time.time()
         except Exception:
             _scan_status[domain] = "error"
+            _scan_progress.pop(domain, None)
 
 
 def get_conn():
@@ -377,7 +410,7 @@ async def healthz() -> dict[str, str]:
 
 
 def _index_context(
-    request: Request, q: str = "", page: int = 1, limit: int = 50, label: str = ""
+    request: Request, q: str = "", page: int = 1, limit: int = 100, label: str = ""
 ) -> dict:
     page = max(page, 1)
     limit = max(1, min(limit, 100))
@@ -405,7 +438,7 @@ def _index_context(
 
 
 @app.get("/", response_class=HTMLResponse)
-async def index(request: Request, q: str = "", page: int = 1, limit: int = 50, label: str = ""):
+async def index(request: Request, q: str = "", page: int = 1, limit: int = 100, label: str = ""):
     allowed_labels = {"LIKELY AI", "UNCERTAIN", "LIKELY HUMAN"}
     if label and label not in allowed_labels:
         raise HTTPException(status_code=400, detail="Invalid label filter")
@@ -459,6 +492,7 @@ async def submit_site(request: Request, background_tasks: BackgroundTasks):
             pass
 
     _scan_status[target_domain] = "queued"
+    _scan_progress[target_domain] = {"phase": "queued", "total": 0, "completed": 0, "saved": 0}
     background_tasks.add_task(_run_domain_scan, target_domain)
     return RedirectResponse(url=f"/domain/{target_domain}", status_code=303)
 
@@ -720,6 +754,227 @@ async def sources_page(request: Request):
     )
 
 
+SAMPLE_DRAFT = (
+    "In today's fast-paced digital landscape, it's worth noting that we must delve into "
+    "the rich tapestry of modern software engineering — and it's not just a trend, it's a "
+    "fundamental shift in how teams build, ship, and scale resilient systems.\n\n"
+    "Here's the kicker: the old playbook no longer works. Organizations that embrace "
+    "clarity, velocity, and craft don't just survive — they thrive. "
+    "Ultimately, the key takeaway is simple: the future belongs to builders who care."
+)
+
+
+def _find_redpen_highlights(text: str, registry, firing_ids: set[str], max_marks: int = 24) -> list[dict]:
+    """Locate concrete character spans in text matching firing frequency/regex patterns."""
+    candidates: list[tuple[int, int, str, str, str]] = []
+    for pat in registry.all_patterns():
+        if pat.id not in firing_ids:
+            continue
+        params = pat.params or {}
+        if pat.detection_type == "frequency":
+            terms = params.get("terms") or []
+            mode = params.get("match_mode", "contains")
+            for term in terms:
+                t = str(term).strip()
+                if not t:
+                    continue
+                escaped = re.escape(t)
+                pattern = rf"\b{escaped}\b" if mode == "word_boundary" else escaped
+                for match in re.finditer(pattern, text, re.IGNORECASE):
+                    candidates.append((match.start(), match.end(), pat.id, pat.name, pat.category))
+                    if len(candidates) > 250:
+                        break
+        elif pat.detection_type == "regex":
+            for raw_rx in params.get("patterns") or []:
+                try:
+                    for match in re.finditer(str(raw_rx), text, re.IGNORECASE | re.MULTILINE):
+                        if match.end() > match.start():
+                            candidates.append(
+                                (match.start(), match.end(), pat.id, pat.name, pat.category)
+                            )
+                            if len(candidates) > 250:
+                                break
+                except re.error:
+                    continue
+        elif pat.id == "em_dash_overuse":
+            for match in re.finditer(r"\s?[—–]\s?", text):
+                candidates.append((match.start(), match.end(), pat.id, pat.name, pat.category))
+
+    # Prefer earlier spans; for identical starts, prefer the longer match.
+    candidates.sort(key=lambda item: (item[0], -(item[1] - item[0])))
+    chosen: list[dict] = []
+    cursor = 0
+    for start, end, pid, pname, cat in candidates:
+        if start < cursor or end <= start:
+            continue
+        chosen.append(
+            {
+                "num": len(chosen) + 1,
+                "start": start,
+                "end": end,
+                "pattern_id": pid,
+                "pattern_name": pname,
+                "category": cat,
+                "excerpt": text[start:end].strip()[:80],
+            }
+        )
+        cursor = end
+        if len(chosen) >= max_marks:
+            break
+    return chosen
+
+
+def _load_domain_comparison_side(conn, raw_domain: str) -> dict | None:
+    domain = _normalize_submitted_domain(raw_domain)
+    if not domain:
+        return None
+    resolved, stats = _resolve_domain_stats(conn, domain)
+    if stats.get("scans", 0) == 0:
+        return {"domain": domain, "found": False}
+    scans = get_domain_scans(conn, resolved, limit=100, sort="recent")
+    for scan in scans:
+        try:
+            scan["categories"] = json.loads(scan.get("score_json") or "{}")
+        except Exception:
+            scan["categories"] = {}
+    analyzer, _ = _get_analyzer()
+    pattern_catalog = {p.id: p for p in analyzer.registry.all_patterns()}
+    pvals: dict[str, list[float]] = {}
+    for scan in scans:
+        for pat in scan.get("patterns", []):
+            pvals.setdefault(pat["pattern_id"], []).append(float(pat.get("norm_score") or 0.0))
+    strongest = [
+        {
+            "id": pid,
+            "name": pattern_catalog[pid].name if pid in pattern_catalog else pid,
+            "avg_score": round(sum(vals) / len(vals), 3),
+        }
+        for pid, vals in sorted(pvals.items(), key=lambda item: (-sum(item[1]) / len(item[1]), item[0]))[:6]
+    ]
+    cat_list = _category_averages(scans[:20])
+    return {
+        "domain": resolved,
+        "found": True,
+        "stats": stats,
+        "score": int(stats.get("avg_score", 0)),
+        "band": score_band(stats.get("avg_score")),
+        "verdict": verdict_for(resolved, stats.get("avg_score")),
+        "categories": {c["name"]: c["value"] for c in cat_list},
+        "strongest": strongest,
+    }
+
+
+@app.get("/paste", response_class=HTMLResponse)
+async def paste_page(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="paste.html",
+        context={"request": request, "sample_draft": SAMPLE_DRAFT},
+    )
+
+
+@app.post("/api/analyze-text")
+async def api_analyze_text(request: Request):
+    from aidar.core.fetcher import count_markdown_words
+    from aidar.core.scorer import compute_aggregate
+
+    try:
+        payload = await request.json()
+    except Exception as exc:
+        raise HTTPException(status_code=400, detail="Expected JSON body with 'text'") from exc
+
+    text = str(payload.get("text") or "").strip()
+    if not text:
+        raise HTTPException(status_code=400, detail="Paste at least a few sentences to analyze.")
+    if len(text) > 50_000:
+        text = text[:50_000]
+
+    word_count = count_markdown_words(text)
+    if word_count < 10:
+        raise HTTPException(status_code=400, detail="Need at least 10 words to score a draft.")
+
+    analyzer, config = _get_analyzer()
+    sv = analyzer.run(text, word_count)
+    agg = compute_aggregate(sv, config, word_count=word_count)
+    pat_catalog = {p.id: p for p in analyzer.registry.all_patterns()}
+    firing = sorted(
+        [r for r in sv.pattern_results if r.normalized_score > 0],
+        key=lambda r: (-r.normalized_score, r.pattern_id),
+    )
+    firing_ids = {r.pattern_id for r in firing}
+    highlights = _find_redpen_highlights(text, analyzer.registry, firing_ids)
+    band = score_band(agg.aggregate_score)
+    return {
+        "score": agg.aggregate_score,
+        "band": band,
+        "label": BAND_LABEL[band],
+        "verdict": verdict_for(text[:40], agg.aggregate_score),
+        "word_count": word_count,
+        "short_warning": word_count < 100,
+        "categories": [
+            {
+                "name": cat,
+                "blurb": CATEGORY_BLURB.get(cat, ""),
+                "value": round(float(sv.as_dict().get(cat, 0.0)), 3),
+                "band": norm_band(sv.as_dict().get(cat, 0.0)),
+            }
+            for cat in CATEGORY_ORDER
+        ],
+        "firing_patterns": [
+            {
+                "id": r.pattern_id,
+                "name": pat_catalog[r.pattern_id].name if r.pattern_id in pat_catalog else r.pattern_id,
+                "category": r.category,
+                "score": round(r.normalized_score, 3),
+                "band": norm_band(r.normalized_score),
+                "raw_value": round(r.raw_value, 2),
+            }
+            for r in firing
+        ],
+        "highlights": highlights,
+    }
+
+
+@app.get("/compare", response_class=HTMLResponse)
+async def compare_page(request: Request, a: str = "", b: str = ""):
+    conn = get_conn()
+    all_domains = [
+        row["domain"]
+        for row in conn.execute(
+            "SELECT DISTINCT domain FROM scans WHERE domain != '' ORDER BY domain ASC"
+        ).fetchall()
+    ]
+    left = _load_domain_comparison_side(conn, a) if a.strip() else None
+    right = _load_domain_comparison_side(conn, b) if b.strip() else None
+    category_rows = []
+    if left and left.get("found") and right and right.get("found"):
+        for cat in CATEGORY_ORDER:
+            lv = float(left["categories"].get(cat, 0.0))
+            rv = float(right["categories"].get(cat, 0.0))
+            category_rows.append(
+                {
+                    "name": cat,
+                    "blurb": CATEGORY_BLURB.get(cat, ""),
+                    "left": lv,
+                    "right": rv,
+                    "delta": round(lv - rv, 2),
+                }
+            )
+    return templates.TemplateResponse(
+        request=request,
+        name="compare.html",
+        context={
+            "request": request,
+            "a": a.strip(),
+            "b": b.strip(),
+            "left": left,
+            "right": right,
+            "category_rows": category_rows,
+            "domains": all_domains,
+        },
+    )
+
+
 @app.get("/about", response_class=HTMLResponse)
 async def about(request: Request):
     return templates.TemplateResponse(request=request, name="about.html", context={"request": request})
@@ -836,10 +1091,12 @@ async def api_scan_status(domain: str):
     resolved, stats = _resolve_domain_stats(conn, domain)
     status = _scan_status_for(domain) or "unknown"
     summary = _scan_summaries.get(domain) or _scan_summaries.get(_alt_domain(domain))
+    progress = _scan_progress.get(domain) or _scan_progress.get(_alt_domain(domain))
     return {
         "domain": resolved if stats.get("scans", 0) > 0 else domain,
         "status": status,
         "scans": stats.get("scans", 0),
+        "progress": progress,
         "summary": summary,
     }
 
