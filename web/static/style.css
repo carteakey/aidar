@@ -224,8 +224,9 @@ ol.note li + li { margin-top: 0.35rem; }
 .ledger td { padding: 0.35rem 0.75rem 0.35rem 0; border-bottom: 1px solid var(--rule); vertical-align: baseline; }
 .ledger tbody tr:hover td { background: var(--paper-2); }
 .ledger .num { text-align: right; font-variant-numeric: tabular-nums; }
+.ledger .date { white-space: nowrap; font-variant-numeric: tabular-nums; }
 .ledger .rank { color: var(--ink-3); width: 2.5rem; }
-.ledger .url { max-width: 30rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.ledger .url { max-width: 26rem; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .ledger caption { text-align: left; color: var(--ink-3); font-size: 0.82rem; padding-bottom: 0.5rem; caption-side: top; }
 
 /* Score: the number, then a short ink rule as long as the score. */
@@ -255,14 +256,50 @@ ol.note li + li { margin-top: 0.35rem; }
 /* The grade: a handwritten number with the editor's ring drawn round it. */
 .grade { position: relative; width: 7.5rem; height: 6rem; flex-shrink: 0; display: grid; place-items: center; }
 .grade svg { position: absolute; inset: 0; width: 100%; height: 100%; overflow: visible; }
+@media (prefers-reduced-motion: no-preference) {
+  .grade svg path { stroke-dasharray: 340; stroke-dashoffset: 340; animation: ring-draw 0.8s ease-out 0.1s forwards; }
+  @keyframes ring-draw { to { stroke-dashoffset: 0; } }
+}
 .grade b { font-family: var(--hand); font-size: 3.6rem; line-height: 1; font-weight: 700; position: relative; }
 .grade small { position: absolute; bottom: -0.3rem; right: -0.2rem; font-family: var(--hand); font-size: 1.1rem; color: var(--ink-3); }
 
 .facts { display: flex; flex-wrap: wrap; gap: 0.25rem 2rem; color: var(--ink-2); margin-bottom: var(--line); }
 .facts b { color: var(--ink); font-weight: 700; font-variant-numeric: tabular-nums; }
 
-.actions { display: flex; gap: 1rem; align-items: center; flex-wrap: wrap; font-size: 0.88rem; }
-.embed { color: var(--ink-3); font-size: 0.82rem; }
+.actions { display: flex; gap: 0.75rem 1rem; align-items: center; flex-wrap: wrap; font-size: 0.88rem; }
+.actions form { display: inline-flex; align-items: center; gap: 0.5rem; }
+.embed { color: var(--ink-3); font-size: 0.82rem; display: inline-flex; align-items: center; gap: 0.45rem; flex-wrap: wrap; }
+.copy { position: relative; display: inline-flex; align-items: center; gap: 0.35rem; }
+.copy-btn {
+  font: inherit;
+  font-size: 0.78rem;
+  color: var(--ink-2);
+  background: transparent;
+  border: 1px solid var(--rule);
+  border-radius: 2px;
+  min-inline-size: 24px;
+  min-block-size: 24px;
+  padding: 0.1rem 0.5rem;
+  cursor: pointer;
+}
+.copy-btn:hover { border-color: var(--ink); color: var(--ink); }
+.copy-btn[data-copied] { border-color: var(--band-human); color: var(--band-human); }
+.copy-btn[data-failed] { border-color: var(--redpen); color: var(--redpen); }
+.copy .tip {
+  font-family: var(--hand);
+  font-size: 1.15rem;
+  color: var(--redpen);
+  opacity: 0;
+  transition: opacity 0.15s ease;
+  pointer-events: none;
+}
+.copy-btn[data-copied] + .tip,
+.copy-btn[data-failed] + .tip { opacity: 1; }
+.rescan-note {
+  margin-top: 0.75rem;
+  font-size: 0.85rem;
+  color: var(--ink-2);
+}
 
 /* Score-over-time chart */
 .chart { width: 100%; height: auto; display: block; }

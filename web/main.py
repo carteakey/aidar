@@ -1,5 +1,6 @@
 from __future__ import annotations
 
+import asyncio
 import io
 import json
 import os
@@ -28,6 +29,7 @@ from aidar.db.queries import (
     get_pattern_detail,
     get_pattern_stats,
     get_recent_scans,
+    get_stale_urls,
 )
 from aidar.models.config import AppConfig
 
@@ -182,10 +184,63 @@ _scan_summaries: dict[str, dict] = {}
 _scan_last_completed: dict[str, float] = {}  # domain → unix timestamp
 
 RATE_LIMIT_SECONDS = 60 * 60 * 6  # 6 hours between web-triggered rescans
+WEB_SCAN_LIMIT = 100
+WEB_SCAN_CONCURRENCY = 2
+_scan_semaphores: dict[int, asyncio.Semaphore] = {}
 
 # Lazy-loaded analyzer singleton (loaded once at first scan request)
 _analyzer = None
 _analyzer_config = None
+
+
+def _get_scan_semaphore() -> asyncio.Semaphore:
+    loop_id = id(asyncio.get_running_loop())
+    sem = _scan_semaphores.get(loop_id)
+    if sem is None:
+        sem = asyncio.Semaphore(WEB_SCAN_CONCURRENCY)
+        _scan_semaphores[loop_id] = sem
+    return sem
+
+
+def _alt_domain(domain: str) -> str:
+    return domain[4:] if domain.startswith("www.") else f"www.{domain}"
+
+
+def _resolve_domain_stats(conn, domain: str) -> tuple[str, dict]:
+    stats = get_domain_stats(conn, domain)
+    if stats.get("scans", 0) > 0:
+        return domain, stats
+    alt = _alt_domain(domain)
+    alt_stats = get_domain_stats(conn, alt)
+    if alt_stats.get("scans", 0) > 0:
+        return alt, alt_stats
+    return domain, stats
+
+
+def _current_pattern_signatures() -> dict[str, tuple[int, str]]:
+    analyzer, _ = _get_analyzer()
+    return {p.id: (p.version, p.fingerprint()) for p in analyzer.registry.all_patterns()}
+
+
+def _domain_stale_urls(conn, domain: str) -> list[str]:
+    if not hasattr(conn, "execute"):
+        return []
+    analyzer, _ = _get_analyzer()
+    if not hasattr(analyzer, "registry"):
+        return []
+    host = urlparse(domain if "://" in domain else f"https://{domain}").netloc or domain
+    sigs = {p.id: (p.version, p.fingerprint()) for p in analyzer.registry.all_patterns()}
+    stale = list(get_stale_urls(conn, sigs, domain=host))
+    alt = _alt_domain(host)
+    if alt != host:
+        for url in get_stale_urls(conn, sigs, domain=alt):
+            if url not in stale:
+                stale.append(url)
+    return stale
+
+
+def _scan_status_for(domain: str) -> str | None:
+    return _scan_status.get(domain) or _scan_status.get(_alt_domain(domain))
 
 
 def _normalize_submitted_domain(value: str) -> str:
@@ -214,63 +269,91 @@ def _get_analyzer():
 
 async def _run_domain_scan(
     domain: str,
-    limit: int = 200,
+    limit: int = WEB_SCAN_LIMIT,
     discovery_timeout: float | None = None,
+    rescan_stale: bool = True,
 ) -> None:
-    """Background task: discover → filter → scan → store results for a domain."""
+    """Background task: discover → include stale URLs → filter → scan → store results."""
     from aidar.core.discovery import DEFAULT_DISCOVERY_TIMEOUT, _normalize_domain, discover_urls
     from aidar.core.ingestion import ScanSummary, filter_prose_urls, scan_urls
     from aidar.db.queries import store_result, url_already_scanned
 
     timeout = DEFAULT_DISCOVERY_TIMEOUT if discovery_timeout is None else discovery_timeout
 
-    _scan_status[domain] = "running"
-    try:
-        base_url = _normalize_domain(domain)
-        conn = get_conn()
-        skip = ("/tag/", "/page/", "/author/", "/category/")
-        discovery = discover_urls(
-            domain,
-            limit=limit,
-            timeout=timeout,
-            skip_patterns=skip,
-            exclude=lambda u: url_already_scanned(conn, u),
-        )
-        urls = discovery.urls
-        summary = ScanSummary(discovered=len(urls) + discovery.excluded_count)
-        if discovery.excluded_count:
-            summary.filtered += discovery.excluded_count
-            summary.reasons["already_scanned"] += discovery.excluded_count
-        if not urls:
-            _scan_summaries[domain] = summary.as_dict()
-            _scan_status[domain] = "done" if discovery.excluded_count > 0 else "error:no_urls"
-            return
+    async with _get_scan_semaphore():
+        _scan_status[domain] = "running"
+        try:
+            base_url = _normalize_domain(domain)
+            conn = get_conn()
+            skip = ("/tag/", "/page/", "/author/", "/category/")
+            existing_urls: set[str] = set()
+            if hasattr(conn, "execute"):
+                host = urlparse(base_url).netloc or domain
+                alt = _alt_domain(host)
+                existing_urls = {
+                    row[0]
+                    for row in conn.execute(
+                        "SELECT url FROM scans WHERE domain IN (?, ?) AND url IS NOT NULL",
+                        (host, alt),
+                    ).fetchall()
+                }
+                exclude_fn = existing_urls.__contains__
+            else:
+                exclude_fn = lambda u: url_already_scanned(conn, u)  # noqa: E731
 
-        filtered = filter_prose_urls(urls, base_url=base_url)
-        urls = filtered.kept
-        summary.record_rejections(filtered.rejected)
-        if len(urls) > limit:
-            deferred = len(urls) - limit
-            summary.filtered += deferred
-            summary.reasons["limit"] += deferred
-            urls = urls[:limit]
-        if not urls:
+            discovery = await asyncio.to_thread(
+                discover_urls,
+                domain,
+                limit=limit,
+                timeout=timeout,
+                skip_patterns=skip,
+                exclude=exclude_fn,
+            )
+            urls = list(discovery.urls)
+            stale_urls = _domain_stale_urls(conn, domain) if rescan_stale else []
+            if stale_urls:
+                seen_urls = set(urls)
+                for stale_url in stale_urls:
+                    if stale_url not in seen_urls:
+                        seen_urls.add(stale_url)
+                        urls.append(stale_url)
+
+            summary = ScanSummary(discovered=len(discovery.urls) + discovery.excluded_count)
+            if discovery.excluded_count:
+                summary.filtered += discovery.excluded_count
+                summary.reasons["already_scanned"] += discovery.excluded_count
+            if not urls:
+                _scan_summaries[domain] = summary.as_dict()
+                _scan_status[domain] = "done" if discovery.excluded_count > 0 else "error:no_urls"
+                _scan_last_completed[domain] = time.time()
+                return
+
+            filtered = filter_prose_urls(urls, base_url=base_url)
+            urls = filtered.kept
+            summary.record_rejections(filtered.rejected)
+            if len(urls) > limit:
+                deferred = len(urls) - limit
+                summary.filtered += deferred
+                summary.reasons["limit"] += deferred
+                urls = urls[:limit]
+            if not urls:
+                _scan_summaries[domain] = summary.as_dict()
+                _scan_status[domain] = "done"
+                _scan_last_completed[domain] = time.time()
+                return
+
+            analyzer, config = _get_analyzer()
+            outcomes = await scan_urls(urls, analyzer, config, concurrency=5)
+            summary.record_outcomes(outcomes)
+            for outcome in outcomes:
+                if outcome.result is not None:
+                    store_result(conn, outcome.result)
+
             _scan_summaries[domain] = summary.as_dict()
             _scan_status[domain] = "done"
-            return
-
-        analyzer, config = _get_analyzer()
-        outcomes = await scan_urls(urls, analyzer, config, concurrency=5)
-        summary.record_outcomes(outcomes)
-        for outcome in outcomes:
-            if outcome.result is not None:
-                store_result(conn, outcome.result)
-
-        _scan_summaries[domain] = summary.as_dict()
-        _scan_status[domain] = "done"
-        _scan_last_completed[domain] = time.time()
-    except Exception:
-        _scan_status[domain] = "error"
+            _scan_last_completed[domain] = time.time()
+        except Exception:
+            _scan_status[domain] = "error"
 
 
 def get_conn():
@@ -344,39 +427,48 @@ async def submit_site(request: Request, background_tasks: BackgroundTasks):
             request=request, name="index.html", context=context, status_code=400
         )
 
+    conn = get_conn()
+    resolved, stats = _resolve_domain_stats(conn, domain)
+    target_domain = resolved if stats.get("scans", 0) > 0 else domain
+
     # Rate limit: already in flight?
-    if _scan_status.get(domain) in ("queued", "running"):
-        return RedirectResponse(url=f"/domain/{domain}", status_code=303)
+    if _scan_status_for(target_domain) in ("queued", "running"):
+        return RedirectResponse(url=f"/domain/{target_domain}", status_code=303)
 
     # Rate limit: scanned too recently (in-memory)
-    last = _scan_last_completed.get(domain, 0)
+    last = max(
+        _scan_last_completed.get(target_domain, 0),
+        _scan_last_completed.get(_alt_domain(target_domain), 0),
+    )
     if time.time() - last < RATE_LIMIT_SECONDS:
-        return RedirectResponse(url=f"/domain/{domain}", status_code=303)
+        return RedirectResponse(url=f"/domain/{target_domain}", status_code=303)
 
-    # Rate limit: check DB for recent scan (survives dyno restarts)
-    conn = get_conn()
-    stats = get_domain_stats(conn, domain)
-    if stats.get("latest"):
+    # Rate limit: check DB for recent scan unless pages are stale against current patterns
+    has_stale = bool(_domain_stale_urls(conn, target_domain))
+    if stats.get("latest") and not has_stale:
         try:
-            from datetime import datetime
-
             latest_dt = datetime.fromisoformat(stats["latest"].replace("Z", "+00:00"))
             age_s = (datetime.now(UTC) - latest_dt).total_seconds()
             if age_s < RATE_LIMIT_SECONDS:
-                return RedirectResponse(url=f"/domain/{domain}", status_code=303)
+                return RedirectResponse(url=f"/domain/{target_domain}", status_code=303)
         except Exception:
             pass
 
-    _scan_status[domain] = "queued"
-    background_tasks.add_task(_run_domain_scan, domain)
-    return RedirectResponse(url=f"/domain/{domain}", status_code=303)
+    _scan_status[target_domain] = "queued"
+    background_tasks.add_task(_run_domain_scan, target_domain)
+    return RedirectResponse(url=f"/domain/{target_domain}", status_code=303)
 
 
 @app.get("/domain/{domain:path}", response_class=HTMLResponse)
 async def domain_page(request: Request, domain: str, sort: str = "recent"):
+    from fastapi.responses import RedirectResponse
+
     conn = get_conn()
-    stats = get_domain_stats(conn, domain)
-    scan_status = _scan_status.get(domain)
+    resolved, stats = _resolve_domain_stats(conn, domain)
+    if resolved != domain and stats.get("scans", 0) > 0:
+        qs = f"?sort={sort}" if sort != "recent" else ""
+        return RedirectResponse(url=f"/domain/{resolved}{qs}", status_code=302)
+    scan_status = _scan_status_for(domain)
     if stats.get("scans", 0) == 0:
         status_code = 200 if scan_status in ("queued", "running") else 404
         return templates.TemplateResponse(
@@ -423,6 +515,26 @@ async def domain_page(request: Request, domain: str, sort: str = "recent"):
         )[:8]
     ]
 
+    stale_count = len(_domain_stale_urls(conn, domain))
+    last_completed = max(
+        _scan_last_completed.get(domain, 0),
+        _scan_last_completed.get(_alt_domain(domain), 0),
+    )
+    recently_rescanned = (time.time() - last_completed) < RATE_LIMIT_SECONDS
+    is_old = False
+    if stats.get("latest"):
+        try:
+            latest_dt = datetime.fromisoformat(stats["latest"].replace("Z", "+00:00"))
+            is_old = (datetime.now(UTC) - latest_dt).total_seconds() >= RATE_LIMIT_SECONDS
+        except Exception:
+            is_old = True
+    can_rescan = (
+        not _read_only()
+        and scan_status not in ("queued", "running")
+        and not recently_rescanned
+        and (stale_count > 0 or is_old)
+    )
+
     return templates.TemplateResponse(
         request=request,
         name="domain.html",
@@ -441,6 +553,10 @@ async def domain_page(request: Request, domain: str, sort: str = "recent"):
             "verdict": verdict_for(domain, stats.get("avg_score")),
             "sort": sort,
             "admin_key_set": bool(ADMIN_KEY),
+            "read_only": _read_only(),
+            "scan_status": scan_status,
+            "stale_count": stale_count,
+            "can_rescan": can_rescan,
         },
     )
 
@@ -691,10 +807,10 @@ async def feed() -> Response:
 @app.get("/api/domain/{domain:path}")
 async def api_domain(domain: str):
     conn = get_conn()
-    stats = get_domain_stats(conn, domain)
+    resolved, stats = _resolve_domain_stats(conn, domain)
     if stats.get("scans", 0) == 0:
         raise HTTPException(status_code=404)
-    scans = get_domain_scans(conn, domain)
+    scans = get_domain_scans(conn, resolved)
     for scan in scans:
         try:
             scan["score_vector"] = json.loads(scan.get("score_json") or "{}")
@@ -712,10 +828,15 @@ async def api_domain(domain: str):
 
 @app.get("/api/scan-status/{domain:path}")
 async def api_scan_status(domain: str):
+    conn = get_conn()
+    resolved, stats = _resolve_domain_stats(conn, domain)
+    status = _scan_status_for(domain) or "unknown"
+    summary = _scan_summaries.get(domain) or _scan_summaries.get(_alt_domain(domain))
     return {
-        "domain": domain,
-        "status": _scan_status.get(domain, "unknown"),
-        "summary": _scan_summaries.get(domain),
+        "domain": resolved if stats.get("scans", 0) > 0 else domain,
+        "status": status,
+        "scans": stats.get("scans", 0),
+        "summary": summary,
     }
 
 
@@ -723,7 +844,7 @@ async def api_scan_status(domain: str):
 async def badge(domain: str):
     """SVG badge for embedding: ![aidar](https://aidar.lol/badge/example.com)"""
     conn = get_conn()
-    stats = get_domain_stats(conn, domain)
+    _, stats = _resolve_domain_stats(conn, domain)
 
     if stats.get("scans", 0) == 0:
         right_text = "no data"
@@ -776,7 +897,7 @@ async def og_image(domain: str):
     BAND_RGB = {"ai": (200, 16, 46), "mixed": (183, 121, 31), "human": (47, 125, 91)}
 
     conn = get_conn()
-    stats = get_domain_stats(conn, domain)
+    _, stats = _resolve_domain_stats(conn, domain)
     avg = stats.get("avg_score", 0) if stats.get("scans", 0) else None
 
     img = Image.new("RGB", (W, H), BG)

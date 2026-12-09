@@ -61,7 +61,7 @@
   {% endfor %}
 </nav>
 
-<div class="table-wrap">
+<div class="table-wrap" tabindex="0" role="region" aria-labelledby="leaderboard">
 <table class="ledger">
   <thead>
     <tr>
@@ -70,7 +70,7 @@
       <th scope="col">avg score</th>
       <th class="num hide-sm" scope="col">pages</th>
       <th scope="col">latest label</th>
-      <th class="hide-sm" scope="col">last read</th>
+      <th class="date hide-sm" scope="col">last read</th>
     </tr>
   </thead>
   <tbody>
@@ -83,7 +83,7 @@
       <td><span class="score band-{{ b }}"><b>{{ score }}</b><span class="rule" aria-hidden="true"><i style="width:{{ score }}%"></i></span></span></td>
       <td class="num quiet hide-sm">{{ row.pages }}</td>
       <td>{% if row.last_label %}{% set lb = {"LIKELY AI": "ai", "LIKELY HUMAN": "human"}.get(row.last_label, "mixed") %}<span class="label band-{{ lb }}">{{ row.last_label | lower }}</span>{% else %}<span class="quiet">—</span>{% endif %}</td>
-      <td class="quiet small hide-sm">{{ row.last_scanned[:10] if row.last_scanned else '—' }}</td>
+      <td class="date quiet small hide-sm">{{ row.last_scanned[:10] if row.last_scanned else '—' }}</td>
     </tr>
     {% endfor %}
   </tbody>

@@ -53,8 +53,28 @@
   <a class="btn ghost"
      href="https://x.com/intent/tweet?text={{ domain | urlencode }}+scores+{{ score }}%2F100+on+aidar.lol+%E2%80%94+{{ BAND_LABEL[b] | urlencode }}&url=https%3A%2F%2Faidar.lol%2Fdomain%2F{{ domain | urlencode }}&via=carteakey"
      target="_blank" rel="noopener">Share on X</a>
-  <span class="embed">Badge for your README: <code>![aidar](https://aidar.lol/badge/{{ domain }})</code></span>
+  {% if can_rescan %}
+  <form action="/submit" method="POST">
+    <input type="hidden" name="domain" value="{{ domain }}">
+    <button class="btn ghost" type="submit">Re-read site</button>
+    {% if stale_count %}
+    <span class="quiet small">{{ stale_count }} page{{ 's' if stale_count != 1 else '' }} due for re-eval</span>
+    {% endif %}
+  </form>
+  {% endif %}
+  <span class="embed">Badge: <code id="badge-snippet">![aidar](https://aidar.lol/badge/{{ domain }})</code>
+    <span class="copy">
+      <button type="button" class="copy-btn" command="--copy" commandfor="badge-snippet">Copy</button>
+      <span class="tip" role="status"></span>
+    </span>
+  </span>
 </div>
+{% if scan_status in ("queued", "running") %}
+<p class="rescan-note" data-poll-domain="{{ domain }}">
+  <span class="note" style="display:inline;font-size:1.25rem">re-reading<span class="scanning" aria-hidden="true"><i>.</i><i>.</i><i>.</i></span></span>
+  updating with the latest patterns and posts &mdash; this page will refresh when done.
+</p>
+{% endif %}
 
 {% if chart %}
 <h2>Score by publish date</h2>
@@ -145,10 +165,10 @@
   <a href="?sort=highest#pages" {% if sort == 'highest' %}aria-current="true"{% endif %}>highest score</a>
   <a href="?sort=lowest#pages" {% if sort == 'lowest' %}aria-current="true"{% endif %}>lowest score</a>
 </nav>
-<div class="table-wrap">
+<div class="table-wrap" tabindex="0" role="region" aria-labelledby="pages">
 <table class="ledger">
   <thead>
-    <tr><th scope="col">page</th><th scope="col">score</th><th scope="col" class="num hide-sm">words</th><th scope="col" class="num hide-sm" title="Words inside &lt;blockquote&gt; and &lt;q&gt; excluded from scoring">quoted</th><th scope="col" class="hide-sm">read on</th></tr>
+    <tr><th scope="col">page</th><th scope="col">score</th><th scope="col" class="num hide-sm">words</th><th scope="col" class="num hide-sm" title="Words inside &lt;blockquote&gt; and &lt;q&gt; excluded from scoring">quoted</th><th scope="col" class="date hide-sm">read on</th></tr>
   </thead>
   <tbody>
     {% for scan in scans %}
@@ -158,7 +178,7 @@
       <td><span class="score band-{{ s | band }}"><b>{{ s }}</b><span class="rule" aria-hidden="true"><i style="width:{{ s }}%"></i></span></span></td>
       <td class="num quiet hide-sm">{{ "{:,}".format(scan.word_count or 0) }}</td>
       <td class="num quiet hide-sm">{{ scan.excluded_quote_words if scan.excluded_quote_words is not none else '—' }}</td>
-      <td class="quiet small hide-sm">{{ scan.scanned_at[:10] if scan.scanned_at else '—' }}</td>
+      <td class="date quiet small hide-sm">{{ scan.scanned_at[:10] if scan.scanned_at else '—' }}</td>
     </tr>
     {% endfor %}
   </tbody>
@@ -179,5 +199,70 @@
   </form>
 </details>
 {% endif %}
+
+<script>
+(() => {
+  const timers = new WeakMap();
+  let lastMessage = '';
+  function report(button, ok) {
+    const tip = button.nextElementSibling;
+    clearTimeout(timers.get(button));
+    button.removeAttribute('data-copied');
+    button.removeAttribute('data-failed');
+    let message = ok ? 'Copied' : 'Copy failed';
+    if (message === lastMessage) message += '\u00A0';
+    lastMessage = message;
+    tip.textContent = '';
+    void button.offsetWidth;
+    button.setAttribute(ok ? 'data-copied' : 'data-failed', '');
+    requestAnimationFrame(() => { tip.textContent = message; });
+    timers.set(button, setTimeout(() => {
+      button.removeAttribute('data-copied');
+      button.removeAttribute('data-failed');
+      tip.textContent = '';
+    }, 2000));
+  }
+  async function copy(button, target) {
+    const text = target.matches('input, textarea') ? target.value : target.innerText.trim();
+    if (!text) return;
+    try {
+      await navigator.clipboard.writeText(text);
+      report(button, true);
+    } catch {
+      report(button, false);
+    }
+  }
+  if ('CommandEvent' in window) {
+    document.addEventListener('command', (event) => {
+      if (event.command === '--copy') copy(event.source, event.target);
+    }, true);
+  } else {
+    document.addEventListener('click', (event) => {
+      if (event.defaultPrevented) return;
+      const button = event.target.closest('button[command="--copy"]');
+      if (!button) return;
+      const target = document.getElementById(button.getAttribute('commandfor'));
+      if (target) copy(button, target);
+    });
+  }
+  const pollEl = document.querySelector('[data-poll-domain]');
+  if (pollEl) {
+    const domain = pollEl.getAttribute('data-poll-domain');
+    const tick = async () => {
+      try {
+        const res = await fetch('/api/scan-status/' + encodeURIComponent(domain));
+        if (!res.ok) return;
+        const data = await res.json();
+        if (data.status !== 'queued' && data.status !== 'running') {
+          window.location.reload();
+          return;
+        }
+      } catch {}
+      setTimeout(tick, 4000);
+    };
+    setTimeout(tick, 4000);
+  }
+})();
+</script>
 
 {% endblock %}

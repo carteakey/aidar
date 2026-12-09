@@ -1,37 +1,38 @@
-name: Weekly domain scan
+name: Periodic domain refresh
 
 on:
   schedule:
-    - cron: "0 3 * * 1"   # Every Monday at 03:00 UTC
-  workflow_dispatch:        # Allow manual trigger from GitHub UI
+    - cron: "0 4 * * *"   # Daily at 04:00 UTC — rotates through oldest/stale sites
+  workflow_dispatch:
+    inputs:
+      max_domains:
+        description: "Max domains to refresh in this run"
+        required: false
+        default: "5"
+      min_age_days:
+        description: "Only re-scan live domains older than this many days"
+        required: false
+        default: "7"
+
+permissions:
+  contents: read
 
 jobs:
-  scan:
-    name: Re-scan tracked domains
+  refresh:
+    name: Refresh stale and newly curated domains
     runs-on: ubuntu-latest
 
-    # Runs aidar track via `heroku run` on the production dyno so it uses
-    # the Heroku Postgres DB (DATABASE_URL).  Requires:
-    #   - HEROKU_API_KEY secret set in repo settings
-    #   - HEROKU_APP_NAME secret (e.g. "aidar")
     steps:
-      - name: Install Heroku CLI
-        run: curl https://cli-assets.heroku.com/install.sh | sh
+      - name: Check out repo
+        uses: actions/checkout@v4
 
-      - name: Scan tracked domains
-        env:
-          HEROKU_API_KEY: ${{ secrets.HEROKU_API_KEY }}
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+
+      - name: Refresh oldest/unscanned domains on aidar.lol
         run: |
-          APP=${{ secrets.HEROKU_APP_NAME }}
-
-          # Add domains to this list as you expand the corpus
-          DOMAINS=(
-            "carteakey.dev"
-            "simonwillison.net"
-          )
-
-          for domain in "${DOMAINS[@]}"; do
-            echo "=== Scanning $domain ==="
-            heroku run --app "$APP" --exit-code \
-              bash scripts/run-track.sh "$domain"
-          done
+          python3 scripts/refresh_live.py \
+            --max-domains "${{ inputs.max_domains || '5' }}" \
+            --min-age-days "${{ inputs.min_age_days || '7' }}"

@@ -180,6 +180,9 @@ def populated_client(tmp_path, monkeypatch):
     conn.commit()
     conn.close()
 
+    web_main._scan_status.clear()
+    web_main._scan_summaries.clear()
+    web_main._scan_last_completed.clear()
     monkeypatch.setattr(web_main, "DB_PATH", str(db_path))
     return TestClient(web_main.app)
 
@@ -205,3 +208,113 @@ def test_populated_routes_render(populated_client):
     assert populated_client.get("/feed.xml").status_code == 200
     assert populated_client.get("/badge/example.com").status_code == 200
     assert populated_client.get("/og/example.com").status_code == 200
+    assert 'class="date quiet small hide-sm"' in r_domain.text
+    assert 'class="date quiet small hide-sm"' in r_index.text
+    assert "Re-read site" in r_domain.text
+    assert 'command="--copy"' in r_domain.text
+
+
+def test_www_domain_fallback_redirects_and_resolves_api(tmp_path, monkeypatch):
+    db_path = tmp_path / "www_test.db"
+    conn = get_connection(db_path)
+    conn.execute(
+        """
+        INSERT INTO scans
+            (url, domain, file_path, word_count, score, label, score_json,
+             scanned_at, published_date, title, excluded_quote_words)
+        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "https://www.example.org/article",
+            "www.example.org",
+            500,
+            12,
+            "LIKELY HUMAN",
+            json.dumps({"phrases": 0.1}),
+            datetime(2026, 12, 9, 12, 0, 0, tzinfo=UTC).isoformat(),
+            "2026-12-01",
+            "Article",
+            0,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(web_main, "DB_PATH", str(db_path))
+    client = TestClient(web_main.app, follow_redirects=False)
+
+    r_html = client.get("/domain/example.org")
+    assert r_html.status_code == 302
+    assert r_html.headers["location"] == "/domain/www.example.org"
+
+    r_api = client.get("/api/domain/example.org")
+    assert r_api.status_code == 200
+    assert r_api.json()["stats"]["domain"] == "www.example.org"
+
+
+def test_web_scan_rescans_stale_urls(tmp_path, monkeypatch):
+    db_path = tmp_path / "stale_test.db"
+    conn = get_connection(db_path)
+    conn.execute(
+        """
+        INSERT INTO scans
+            (url, domain, file_path, word_count, score, label, score_json,
+             scanned_at, published_date, title, excluded_quote_words)
+        VALUES (?, ?, NULL, ?, ?, ?, ?, ?, ?, ?, ?)
+        """,
+        (
+            "https://stale.example/old-post",
+            "stale.example",
+            400,
+            25,
+            "UNCERTAIN",
+            json.dumps({}),
+            datetime(2026, 6, 1, 0, 0, 0, tzinfo=UTC).isoformat(),
+            "2026-06-01",
+            "Old Post",
+            None,
+        ),
+    )
+    conn.commit()
+    conn.close()
+
+    monkeypatch.setattr(web_main, "DB_PATH", str(db_path))
+
+    seen_urls: list[str] = []
+
+    async def fake_fetch(url: str, client: object) -> FetchResult:
+        seen_urls.append(url)
+        return FetchResult(
+            text="clean human prose " * 180,
+            word_count=540,
+            raw_html="<html><p>clean human prose</p></html>",
+            excluded_quote_words=12,
+        )
+
+    monkeypatch.setattr("aidar.core.fetcher.fetch_url_async", fake_fetch)
+    monkeypatch.setattr(
+        "aidar.core.discovery.discover_urls",
+        lambda *args, **kwargs: DiscoveryResult(
+            target="stale.example",
+            base_url="https://stale.example",
+            path_prefix="",
+            urls=[],
+            excluded_count=1,
+            source="sitemap",
+        ),
+    )
+
+    web_main._scan_status.clear()
+    web_main._scan_summaries.clear()
+    web_main._scan_last_completed.clear()
+    asyncio.run(web_main._run_domain_scan("stale.example", limit=10))
+
+    assert seen_urls == ["https://stale.example/old-post"]
+    assert web_main._scan_status["stale.example"] == "done"
+    conn = get_connection(db_path)
+    row = conn.execute(
+        "SELECT excluded_quote_words FROM scans WHERE url = ?",
+        ("https://stale.example/old-post",),
+    ).fetchone()
+    conn.close()
+    assert row["excluded_quote_words"] == 12
