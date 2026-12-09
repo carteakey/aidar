@@ -1,0 +1,22 @@
+id: formulaic_clause_openers
+version: 1
+name: Formulaic Clause Openers
+description: >
+  Comma-delimited formulaic clause openers ("in that world,", "despite all
+  this,", "despite everything,") from AI futurism and "despite its challenges"
+  templates. Supersedes the comma-terminated terms formerly in
+  ai_writing_tropes.yaml (moved, not duplicated).
+category: tropes
+weight: 0.20
+detection_type: regex
+severity: low
+references:
+  - https://tropes.fyi/directory
+params:
+  patterns:
+    - '\bin\s+that\s+world,'
+    - '\bdespite\s+(?:all\s+this|everything),'
+
+  per_n_words: 1000
+  threshold_low: 0.3
+  threshold_high: 1.5

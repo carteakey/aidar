@@ -8,6 +8,7 @@ import click
 
 from aidar.cli.main import aidar
 from aidar.cli.track import run_track_domain
+from aidar.core.discovery import DEFAULT_DISCOVERY_TIMEOUT
 from aidar.core.hn import get_hn_trending_domains
 from aidar.output.renderer import console
 
@@ -175,6 +176,13 @@ def _print_cycle_summary(
     help="Skip URLs containing this substring. Repeatable.",
 )
 @click.option(
+    "--discovery-timeout",
+    default=DEFAULT_DISCOVERY_TIMEOUT,
+    show_default=True,
+    type=float,
+    help="Max seconds for sitemap discovery per domain before timing out.",
+)
+@click.option(
     "--sleep-between-domains",
     default=3.0,
     show_default=True,
@@ -226,6 +234,7 @@ def worker(
     skip_existing: bool,
     rescan_stale: bool,
     skip_patterns: tuple[str, ...],
+    discovery_timeout: float,
     sleep_between_domains: float,
     hn_domains: int,
     hn_story_limit: int,
@@ -338,6 +347,7 @@ def worker(
                     source=source,
                     rescan_stale=rescan_stale,
                     skip_patterns=skip_patterns,
+                    discovery_timeout=discovery_timeout,
                 )
                 status = summary.get("status", "scanned")
                 saved = summary.get("saved", 0)

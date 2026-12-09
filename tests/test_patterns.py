@@ -26,6 +26,11 @@ NEW_PATTERN_IDS = [
     "spec_ese",
     "aphoristic_closer",
     "retroactive_significance",
+    "em_dash_continuations",
+    "adverb_signposts",
+    "confessional_openers",
+    "formulaic_clause_openers",
+    "historical_tech_triad",
 ]
 
 # (pattern_id, positive text, negative text). Positives must normalize above 0
@@ -174,6 +179,71 @@ CASES = [
             "a real document for the detector run and its threshold checks."
         ),
     ),
+    (
+        "em_dash_continuations",
+        (
+            "The cache looks simple—it's actually stateful under load. "
+            "More filler prose follows this sentence so the fixture has enough "
+            "words to look like a real document for the detector run."
+        ),
+        (
+            "The cache—its eviction queue—runs slowly—butter melts on disk. "
+            "More filler prose follows this sentence so the fixture has enough "
+            "words to look like a real document for the detector run."
+        ),
+    ),
+    (
+        "adverb_signposts",
+        (
+            "Notably, the parser ignores comments here. Crucially, it keeps line "
+            "numbers intact while scanning the remaining tokens across every "
+            "fixture file we feed into the detector during tests."
+        ),
+        (
+            "And most importantly, the parser ignores comments unnotably, while "
+            "results changed significantly, and unimportantly, nothing broke in "
+            "the remaining tokens across every fixture file."
+        ),
+    ),
+    (
+        "confessional_openers",
+        (
+            "Full disclosure: I built the benchmark harness myself, and I'll admit, "
+            "it took three tries. More filler prose follows this sentence so the "
+            "fixture looks like a real document."
+        ),
+        (
+            "Full disclosures: someone else will admit, it took three tries, "
+            "and grand yes, i'm openlyness never helps. More filler prose follows "
+            "so the fixture looks like a real document."
+        ),
+    ),
+    (
+        "formulaic_clause_openers",
+        (
+            "Despite everything, the cluster stayed online through the night. "
+            "More filler prose follows this sentence so the fixture has enough "
+            "words to look like a real document for the detector run."
+        ),
+        (
+            "We live within that world, where indespite all this, nothing "
+            "collapses and despite everythingness, the cluster stays online "
+            "with enough words to look like a real document."
+        ),
+    ),
+    (
+        "historical_tech_triad",
+        (
+            "Every platform shift from the web, mobile, social followed this "
+            "adoption curve. More filler prose follows this sentence so the "
+            "fixture looks like a real document for the detector run."
+        ),
+        (
+            "News from lathe web, mobile, socialite circles followed a different "
+            "curve entirely. More filler prose follows this sentence so the "
+            "fixture looks like a real document for the detector run."
+        ),
+    ),
 ]
 
 
@@ -190,10 +260,19 @@ def test_all_new_patterns_load(registry: PatternRegistry) -> None:
 
 def test_moved_terms_are_gone(registry: PatternRegistry) -> None:
     tropes = {p.id: p for p in registry.all_patterns()}["ai_writing_tropes"]
-    assert tropes.version == 4
-    for gone in ("→", "⟹", "the result?", "the catch?", "in conclusion,",
-                 "to sum up,", "the first reason", "the second wall",
-                 "it's worth noting"):
+    assert tropes.version == 5
+    assert tropes.params["match_mode"] == "word_boundary"
+    for gone in (
+        "—it's", "—but", "—",
+        "notably,", "importantly,", "interestingly,", "crucially,", "significantly,",
+        "in that world,",
+        "and yes, i'm openly", "i'll admit,", "full disclosure:",
+        "despite all this,", "despite everything,",
+        "the web, mobile, social",
+        "→", "⟹", "the result?", "the catch?", "in conclusion,",
+        "to sum up,", "the first reason", "the second wall",
+        "it's worth noting",
+    ):
         assert gone not in tropes.params["terms"], f"'{gone}' still in ai_writing_tropes"
     fillers = {p.id: p for p in registry.all_patterns()}["filler_openers"]
     assert fillers.version == 3  # T4b: v2 (T5 term move) + word_boundary switch combined per supervisor
@@ -203,6 +282,98 @@ def test_moved_terms_are_gone(registry: PatternRegistry) -> None:
     # the distinctive fillers stay
     for kept in ("in essence", "overall", "ultimately", "final thoughts"):
         assert kept in fillers.params["terms"]
+
+
+@pytest.mark.parametrize(
+    "pid,positive_variants,negative_variants",
+    [
+        (
+            "em_dash_continuations",
+            [
+                "It works—it's fast.",
+                "It works — it's fast.",
+                "It works—it’s fast.",
+                "It works—but slowly.",
+                "It works — but slowly.",
+            ],
+            [
+                "The tool—its API is stable.",
+                "It melts—butter everywhere.",
+                "Plain prose — nothing matches here.",
+            ],
+        ),
+        (
+            "adverb_signposts",
+            [
+                "Notably, the latency dropped.",
+                "Done. Importantly, the cache held.",
+                "Ready? Interestingly, both passed.",
+                "Wait! Crucially, no data was lost.",
+                "Line one.\nSignificantly, memory fell.",
+            ],
+            [
+                "Unnotably, the latency dropped.",
+                "And most importantly, it works.",
+                "Disinterestingly, nothing changed.",
+                "Uncrucially, it passed.",
+                "Insignificantly, memory changed significantly, and stayed flat.",
+            ],
+        ),
+        (
+            "confessional_openers",
+            [
+                "And yes, I'm openly skeptical.",
+                "And yes, I’m openly skeptical.",
+                "I'll admit, this took effort.",
+                "I’ll admit, this took effort.",
+                "Full disclosure: I wrote this.",
+            ],
+            [
+                "Grand yes, I'm openlyness fails.",
+                "They will admit, this took effort.",
+                "I'll admits, nothing changed.",
+                "Full disclosures: none needed.",
+                "Unfull disclosure: none needed.",
+            ],
+        ),
+        (
+            "formulaic_clause_openers",
+            [
+                "In that world, latency vanishes.",
+                "Despite all this, the service ran.",
+                "Despite everything, tests passed.",
+            ],
+            [
+                "Within that world, latency stays.",
+                "In that worlds, nothing works.",
+                "Indespite all this, it ran.",
+                "Despite everythingness, it ran.",
+            ],
+        ),
+        (
+            "historical_tech_triad",
+            [
+                "From the web, mobile, social eras onward.",
+            ],
+            [
+                "From lathe web, mobile, socialite circles.",
+            ],
+        ),
+    ],
+)
+def test_moved_fragment_terms_match_and_avoid_intraword_hits(
+    registry: PatternRegistry,
+    pid: str,
+    positive_variants: list[str],
+    negative_variants: list[str],
+) -> None:
+    detector = registry.get_detector(pid)
+    for text in positive_variants:
+        res = detector.detect(text, count_words(text))
+        assert res.raw_value > 0, f"{pid} missed intended match: {text!r}"
+    for text in negative_variants:
+        res = detector.detect(text, count_words(text))
+        assert res.raw_value == 0.0, f"{pid} false-matched: {text!r}"
 
 
 @pytest.mark.parametrize("pid,positive,negative", CASES, ids=[c[0] for c in CASES])
