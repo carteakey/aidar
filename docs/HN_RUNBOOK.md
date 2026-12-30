@@ -117,6 +117,11 @@ heroku config:set AIDAR_ADMIN_KEY=yourkey --app aidar
 An **⚙ admin** accordion appears at the bottom of each domain page.
 Enter the key and confirm to wipe all scans for that domain.
 
+### Seeing what visitors submitted
+
+Open `/admin/submissions` and enter the same key. It lists each submitted domain and when it was
+submitted (UTC). The daily refresh job is left out.
+
 ## Manual Pull / Push
 
 Pull latest from R2:

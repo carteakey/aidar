@@ -3,7 +3,7 @@ from __future__ import annotations
 import json
 import sqlite3
 from collections.abc import Collection, Mapping
-from datetime import date
+from datetime import UTC, date, datetime
 from urllib.parse import urlparse
 
 from aidar.models.result import AggregateResult
@@ -500,6 +500,23 @@ def get_global_stats(conn: sqlite3.Connection) -> dict:
         """
     ).fetchone()
     return dict(row) if row else {}
+
+
+def record_submission(conn: sqlite3.Connection, domain: str) -> None:
+    """Note that a visitor asked for this domain. Stores nothing about the visitor."""
+    conn.execute(
+        "INSERT INTO submissions (domain, submitted_at) VALUES (?, ?)",
+        (domain, datetime.now(UTC).isoformat(timespec="seconds")),
+    )
+    conn.commit()
+
+
+def get_submissions(conn: sqlite3.Connection, limit: int = 500) -> list[dict]:
+    """Return the domains visitors asked for, newest first."""
+    rows = conn.execute(
+        "SELECT domain, submitted_at FROM submissions ORDER BY id DESC LIMIT ?", (limit,)
+    ).fetchall()
+    return [dict(row) for row in rows]
 
 
 def delete_domain(conn: sqlite3.Connection, domain: str) -> int:

@@ -439,3 +439,43 @@ def test_exclusion_parsing_and_parent_match() -> None:
     assert is_excluded("blog.foo.com", ex)
     assert is_excluded("www.bar.org", ex)
     assert not is_excluded("notfoo.com", ex)
+
+
+def test_submissions_are_recorded_for_visitors_only(populated_client, monkeypatch):
+    async def no_scan(domain: str) -> None:
+        pass
+
+    monkeypatch.setattr(web_main, "_run_domain_scan", no_scan)
+    monkeypatch.setattr(web_main, "ADMIN_KEY", "secret")
+    monkeypatch.setattr(web_main, "_domain_excluded", lambda d: d == "optedout.example")
+
+    def submit(domain: str, **headers: str) -> None:
+        populated_client.post(
+            "/submit", data={"domain": domain}, headers=headers, follow_redirects=False
+        )
+
+    submit("https://someone:hunter2@First.example/post")
+    submit("example.com")
+    submit("example.com")
+    submit("optedout.example")
+    submit("ours.example", **{"User-Agent": "aidar-refresh/1.0"})
+
+    conn = get_connection(web_main.DB_PATH)
+    rows = [row["domain"] for row in conn.execute("SELECT domain FROM submissions ORDER BY id")]
+    assert rows == ["first.example", "example.com", "example.com"]
+
+    page = populated_client.post("/admin/submissions", data={"admin_key": "secret"})
+    assert page.status_code == 200
+    assert page.text.index("example.com") < page.text.index("first.example")
+    assert page.headers["cache-control"] == "no-store"
+
+
+def test_submissions_page_needs_the_admin_key(populated_client, monkeypatch):
+    form = populated_client.get("/admin/submissions")
+    assert form.status_code == 200
+    assert "admin_key" in form.text
+
+    monkeypatch.setattr(web_main, "ADMIN_KEY", "")
+    assert populated_client.post("/admin/submissions", data={"admin_key": ""}).status_code == 403
+    monkeypatch.setattr(web_main, "ADMIN_KEY", "secret")
+    assert populated_client.post("/admin/submissions", data={"admin_key": "no"}).status_code == 403

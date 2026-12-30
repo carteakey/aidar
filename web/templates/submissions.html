@@ -1,0 +1,32 @@
+{% extends "base.html" %}
+{% block title %}Submissions — aidar.lol{% endblock %}
+
+{% block content %}
+<h1>Submissions</h1>
+{% if submissions is none %}
+<div class="admin">
+  <form method="post" action="/admin/submissions">
+    <label for="admin_key" class="quiet">Admin key</label>
+    <input id="admin_key" type="password" name="admin_key" required>
+    <button class="btn" type="submit">Show submissions</button>
+  </form>
+</div>
+{% elif submissions %}
+<p class="lede">Sites visitors asked aidar to read, newest first. Times are UTC.</p>
+<div class="table-wrap">
+<table class="ledger">
+  <thead><tr><th>Site</th><th>Submitted</th></tr></thead>
+  <tbody>
+    {% for s in submissions %}
+    <tr>
+      <td><a href="/domain/{{ s.domain }}">{{ s.domain }}</a></td>
+      <td class="date">{{ s.submitted_at[:16] | replace("T", " ") }}</td>
+    </tr>
+    {% endfor %}
+  </tbody>
+</table>
+</div>
+{% else %}
+<div class="blank"><p>Nobody has submitted a site yet.</p></div>
+{% endif %}
+{% endblock %}

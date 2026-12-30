@@ -32,6 +32,12 @@ CREATE TABLE IF NOT EXISTS pattern_scores (
     pattern_hash    TEXT
 );
 
+CREATE TABLE IF NOT EXISTS submissions (
+    id              INTEGER PRIMARY KEY AUTOINCREMENT,
+    domain          TEXT NOT NULL,
+    submitted_at    TEXT NOT NULL
+);
+
 CREATE INDEX IF NOT EXISTS idx_scans_domain ON scans(domain);
 CREATE INDEX IF NOT EXISTS idx_scans_score ON scans(score DESC);
 CREATE INDEX IF NOT EXISTS idx_scans_domain_scanned ON scans(domain, scanned_at DESC);

@@ -15,6 +15,8 @@ Pattern version bumps are noted separately from tool version bumps.
 - Fixed stale-scan detection for patterns absent from an older scan.
 - Fixed domain pages taking seconds (minutes for the largest domains) and returning 503s when crawled:
   the stale-scan query read every score for each pattern instead of the few for each page.
+- Added a record of the domains visitors submit (domain and date only), listed at `/admin/submissions`
+  behind `AIDAR_ADMIN_KEY`. The daily refresh job is left out.
 - Fixed submitted-domain normalization and preserved raw HTML in web-triggered scans.
 - Aligned package metadata and runtime version reporting with v0.4.0.
 - Bumped package version to 0.5.0 (not tagged).

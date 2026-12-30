@@ -33,6 +33,8 @@ from aidar.db.queries import (
     get_pattern_stats,
     get_recent_scans,
     get_stale_urls,
+    get_submissions,
+    record_submission,
 )
 from aidar.models.config import AppConfig
 
@@ -275,7 +277,8 @@ def _scan_status_for(domain: str) -> str | None:
 def _normalize_submitted_domain(value: str) -> str:
     candidate = value.strip()
     parsed = urlparse(candidate if "://" in candidate else f"//{candidate}")
-    return parsed.netloc.lower().rstrip(".")
+    # Drop any "user:password@" so logins and email addresses are never stored.
+    return parsed.netloc.rpartition("@")[2].lower().rstrip(".")
 
 
 def _get_analyzer():
@@ -504,6 +507,9 @@ async def submit_site(request: Request, background_tasks: BackgroundTasks):
         )
 
     conn = get_conn()
+    # scripts/refresh_live.py submits domains every day; only visitors are of interest.
+    if not request.headers.get("user-agent", "").startswith("aidar-refresh/"):
+        record_submission(conn, domain)
     resolved, stats = _resolve_domain_stats(conn, domain)
     target_domain = resolved if stats.get("scans", 0) > 0 else domain
 
@@ -677,19 +683,43 @@ def _category_averages(scans: list[dict]) -> list[dict]:
     return out
 
 
+def _check_admin_key(key: str) -> None:
+    if not ADMIN_KEY:
+        raise HTTPException(status_code=403, detail="Admin key not configured.")
+    if key != ADMIN_KEY:
+        raise HTTPException(status_code=403, detail="Invalid admin key.")
+
+
+@app.get("/admin/submissions", response_class=HTMLResponse)
+async def admin_submissions_form(request: Request):
+    return templates.TemplateResponse(
+        request=request,
+        name="submissions.html",
+        context={"request": request, "submissions": None},
+    )
+
+
+@app.post("/admin/submissions", response_class=HTMLResponse)
+async def admin_submissions(request: Request):
+    form = await request.form()
+    _check_admin_key(str(form.get("admin_key", "")))
+    return templates.TemplateResponse(
+        request=request,
+        name="submissions.html",
+        context={"request": request, "submissions": get_submissions(get_conn())},
+        headers={"Cache-Control": "no-store"},
+    )
+
+
 @app.post("/admin/delete-domain", response_class=HTMLResponse)
 async def admin_delete_domain(request: Request):
     from fastapi.responses import RedirectResponse
 
     if _read_only():
         raise HTTPException(status_code=403, detail="Read-only web replica")
-    if not ADMIN_KEY:
-        raise HTTPException(status_code=403, detail="Admin key not configured.")
     form = await request.form()
-    key = str(form.get("admin_key", ""))
+    _check_admin_key(str(form.get("admin_key", "")))
     domain = str(form.get("domain", "")).strip()
-    if key != ADMIN_KEY:
-        raise HTTPException(status_code=403, detail="Invalid admin key.")
     if not domain:
         raise HTTPException(status_code=400, detail="No domain specified.")
     deleted = delete_domain(get_conn(), domain)
