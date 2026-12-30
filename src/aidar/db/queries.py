@@ -234,7 +234,9 @@ def get_stale_urls(
         CROSS JOIN current c
         LEFT JOIN pattern_scores ps
           ON ps.scan_id = s.id
-         AND ps.pattern_id = c.pattern_id
+         -- The unary + stops SQLite from using the index on pattern_id, which
+         -- reads every score for the pattern instead of the few for this scan.
+         AND +ps.pattern_id = c.pattern_id
         WHERE s.url IS NOT NULL
           AND (
                 ps.scan_id IS NULL

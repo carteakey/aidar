@@ -114,3 +114,16 @@ def test_domain_leaderboard_paginates_and_filters_labels(tmp_path) -> None:
     rows = get_domain_leaderboard(conn, limit=1, offset=1)
     assert rows[0]["domain"] == "b.example"
     assert get_domain_leaderboard(conn, label_filter="LIKELY HUMAN")[0]["domain"] == "b.example"
+
+
+def test_stale_urls_look_up_scores_by_scan(tmp_path) -> None:
+    """Searching by pattern reads every score for it and stalls the domain page."""
+    conn = get_connection(tmp_path / "aidar.db")
+    statements: list[str] = []
+    conn.set_trace_callback(statements.append)
+    get_stale_urls(conn, {"one": (1, "hash")}, domain="example.com")
+    conn.set_trace_callback(None)
+
+    plan = [row[3] for row in conn.execute(f"EXPLAIN QUERY PLAN {statements[-1]}")]
+    lookup = next(step for step in plan if step.startswith("SEARCH ps"))
+    assert "scan_id=?" in lookup
