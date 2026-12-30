@@ -3,6 +3,8 @@
 {% set b = score | band %}
 {% block title %}{{ domain }} scores {{ score }}/100 — aidar.lol{% endblock %}
 
+{% block description %}{{ domain }} scores {{ score }}/100 on aidar, a style index of AI-era writing habits, from {{ stats.scans }} page{{ "s" if stats.scans != 1 }} read. {{ verdict }}{% endblock %}
+
 {% block head %}
 <meta property="og:type" content="website">
 <meta property="og:site_name" content="aidar.lol">

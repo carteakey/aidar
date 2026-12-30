@@ -567,6 +567,14 @@ def get_domain_leaderboard(
     return [dict(row) for row in rows]
 
 
+def get_domains_last_scanned(conn: sqlite3.Connection) -> list[tuple[str, str]]:
+    """Return every domain with the time of its latest scan, in alphabetical order."""
+    rows = conn.execute(
+        "SELECT domain, MAX(scanned_at) FROM scans WHERE domain != '' GROUP BY domain"
+    ).fetchall()
+    return [(row[0], row[1]) for row in rows]
+
+
 def count_domain_leaderboard(
     conn: sqlite3.Connection,
     label_filter: str | None = None,

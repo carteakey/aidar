@@ -1,6 +1,6 @@
 {% extends "base.html" %}
 {% block title %}{{ domain }} — aidar.lol{% endblock %}
-{% block head %}{% if scan_status in ("queued", "running") %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
+{% block head %}<meta name="robots" content="noindex">{% if scan_status in ("queued", "running") %}<noscript><meta http-equiv="refresh" content="5"></noscript>{% endif %}{% endblock %}
 {% block content %}
 
 <div class="blank">

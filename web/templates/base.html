@@ -21,7 +21,8 @@
   <link rel="alternate" type="application/rss+xml" title="aidar.lol recent scans" href="/feed.xml">
   <meta name="theme-color" content="#f3f5f7" media="(prefers-color-scheme: light)">
   <meta name="theme-color" content="#14171f" media="(prefers-color-scheme: dark)">
-  <meta name="description" content="aidar reads websites the way an editor reads a draft, and marks the habits of AI-era writing: em dashes, hedges, tricolons, delve.">
+  <meta name="description" content="{% block description %}aidar reads websites the way an editor reads a draft, and marks the habits of AI-era writing: em dashes, hedges, tricolons, delve.{% endblock %}">
+  <link rel="canonical" href="{{ SITE_URL }}{{ request.url.path }}{% if page and page > 1 %}?page={{ page }}{% endif %}">
   {% block head %}{% endblock %}
 </head>
 <body class="{% block body_class %}{% endblock %}">

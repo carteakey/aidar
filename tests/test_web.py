@@ -2,8 +2,10 @@ from __future__ import annotations
 
 import asyncio
 import json
+import re
 from datetime import UTC, datetime
 from pathlib import Path
+from xml.etree import ElementTree
 
 import pytest
 
@@ -479,3 +481,31 @@ def test_submissions_page_needs_the_admin_key(populated_client, monkeypatch):
     assert populated_client.post("/admin/submissions", data={"admin_key": ""}).status_code == 403
     monkeypatch.setattr(web_main, "ADMIN_KEY", "secret")
     assert populated_client.post("/admin/submissions", data={"admin_key": "no"}).status_code == 403
+
+
+def test_search_engines_can_find_every_page(populated_client, monkeypatch):
+    assert "Sitemap: https://aidar.lol/sitemap.xml" in populated_client.get("/robots.txt").text
+
+    sitemap = populated_client.get("/sitemap.xml")
+    root = ElementTree.fromstring(sitemap.content)
+    ns = {"s": "http://www.sitemaps.org/schemas/sitemap/0.9"}
+    urls = {e.findtext("s:loc", None, ns): e.findtext("s:lastmod", None, ns) for e in root}
+    assert urls["https://aidar.lol/domain/example.com"] == "2026-03-13"
+    for url in urls:
+        assert populated_client.get(url.removeprefix("https://aidar.lol")).status_code == 200, url
+
+    monkeypatch.setattr(web_main, "_domain_excluded", lambda d: True)
+    assert "example.com" not in populated_client.get("/sitemap.xml").text
+
+
+def test_pages_name_their_main_address(populated_client):
+    def canonical(path: str) -> str:
+        return re.search(r'rel="canonical" href="([^"]+)"', populated_client.get(path).text)[1]
+
+    assert canonical("/") == "https://aidar.lol/"
+    assert canonical("/?q=x&page=2") == "https://aidar.lol/?page=2"
+    assert canonical("/domain/example.com?sort=lowest") == "https://aidar.lol/domain/example.com"
+    assert canonical("/patterns/em_dash_overuse") == "https://aidar.lol/patterns/em_dash_overuse"
+    assert "example.com scores 42/100" in populated_client.get("/domain/example.com").text
+    assert 'content="noindex"' in populated_client.get("/admin/submissions").text
+    assert 'content="noindex"' not in populated_client.get("/domain/example.com").text

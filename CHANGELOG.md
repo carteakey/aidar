@@ -15,6 +15,8 @@ Pattern version bumps are noted separately from tool version bumps.
 - Fixed stale-scan detection for patterns absent from an older scan.
 - Fixed domain pages taking seconds (minutes for the largest domains) and returning 503s when crawled:
   the stale-scan query read every score for each pattern instead of the few for each page.
+- Added `/sitemap.xml`, `/robots.txt`, canonical links and per-domain descriptions so search engines can
+  find every page and tell duplicates (`?sort=`, http) apart.
 - Added a record of the domains visitors submit (domain and date only), listed at `/admin/submissions`
   behind `AIDAR_ADMIN_KEY`. The daily refresh job is left out.
 - Fixed submitted-domain normalization and preserved raw HTML in web-triggered scans.

@@ -28,6 +28,7 @@ from aidar.db.queries import (
     get_domain_scans,
     get_domain_stats,
     get_domain_trend,
+    get_domains_last_scanned,
     get_global_stats,
     get_pattern_detail,
     get_pattern_stats,
@@ -47,6 +48,8 @@ BASE_DIR = Path(__file__).parent
 REPO_DIR = BASE_DIR.parent
 app.mount("/static", StaticFiles(directory=BASE_DIR / "static"), name="static")
 templates = Jinja2Templates(directory=BASE_DIR / "templates")
+SITE_URL = "https://aidar.lol"
+templates.env.globals["SITE_URL"] = SITE_URL
 
 # ── Score bands ──────────────────────────────────────────────────────────────
 # One source of truth for colour and wording, taken from the scorer's own label
@@ -1112,6 +1115,40 @@ async def api_docs() -> dict:
         },
         "limits": {"leaderboard_default": 100, "leaderboard_max": 100, "feed_max": 50},
     }
+
+
+@app.get("/robots.txt")
+async def robots() -> Response:
+    """Cloudflare adds its own crawler rules above this."""
+    return Response(
+        f"User-agent: *\nAllow: /\n\nSitemap: {SITE_URL}/sitemap.xml\n", media_type="text/plain"
+    )
+
+
+@app.get("/sitemap.xml")
+async def sitemap() -> Response:
+    """List every page worth indexing."""
+    root = ElementTree.Element("urlset", {"xmlns": "http://www.sitemaps.org/schemas/sitemap/0.9"})
+
+    def add(path: str, last_changed: str | None = None) -> None:
+        entry = ElementTree.SubElement(root, "url")
+        ElementTree.SubElement(entry, "loc").text = f"{SITE_URL}{path}"
+        if last_changed:
+            ElementTree.SubElement(entry, "lastmod").text = last_changed[:10]
+
+    for path in ("/", "/about", "/patterns", "/sources", "/compare", "/paste"):
+        add(path)
+    analyzer, _ = _get_analyzer()
+    for pattern in analyzer.registry.all_patterns():
+        add(f"/patterns/{pattern.id}")
+    for domain, last_scanned in get_domains_last_scanned(get_conn()):
+        if not _domain_excluded(domain):
+            add(f"/domain/{domain}", last_scanned)
+    return Response(
+        ElementTree.tostring(root, encoding="utf-8", xml_declaration=True),
+        media_type="application/xml",
+        headers={"Cache-Control": "public, max-age=3600"},
+    )
 
 
 @app.get("/feed.xml")
